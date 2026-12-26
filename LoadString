@@ -1,9 +1,33 @@
+local URL = "https://raw.githubusercontent.com/romeocoolguy011-prog/ClaudeHub/refs/heads/main/ClaudeHubRaw"
+
 local queue = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
 
+-- Queue for the next teleport
 if type(queue) == "function" then
-    queue([[
-        loadstring(game:HttpGet("https://raw.githubusercontent.com/romeocoolguy011-prog/ClaudeHub/refs/heads/main/ClaudeHubRaw"))()
-    ]])
+    local success, err = pcall(queue, string.format(
+        'loadstring(game:HttpGet("%s"))()',
+        URL
+    ))
+
+    if not success then
+        warn("Queue failed:", err)
+    end
 else
-    warn("queue_on_teleport is not supported by this executor.")
+    warn("Queue on teleport is not supported.")
+end
+
+-- Execute immediately
+local success, err = pcall(function()
+    local source = game:HttpGet(URL)
+    local execute, compileError = loadstring(source)
+
+    if not execute then
+        error(compileError)
+    end
+
+    execute()
+end)
+
+if not success then
+    warn("Claude Hub failed to execute:", err)
 end
