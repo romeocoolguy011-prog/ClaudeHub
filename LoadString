@@ -1,0 +1,9 @@
+local queue = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
+
+if type(queue) == "function" then
+    queue([[
+        loadstring(game:HttpGet("https://raw.githubusercontent.com/romeocoolguy011-prog/ClaudeHub/refs/heads/main/ClaudeHubRaw"))()
+    ]])
+else
+    warn("queue_on_teleport is not supported by this executor.")
+end
