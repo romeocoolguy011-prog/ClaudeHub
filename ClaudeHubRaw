@@ -13,17 +13,26 @@ local Config = {
 }
 
 -------- THE REST RUNS ITSELF
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
+local TweenService = game:GetService("TweenService")
+
 -- The hub is made of these parts. Each one runs the first time something uses it.
 local parts, ready = {}, {}
-local function use(name)
+local function use(name, ...)
 	if not ready[name] then ready[name] = parts[name]() end
+	if ... then return ready[name], use(...) end
 	return ready[name]
 end
+
+-- What they're playing with right now: "KeyboardAndMouse", "Touch" or "Gamepad"
+local function using(kind) return UserInputService.PreferredInput.Name == kind end
 
 -------- ======== HUB
 parts.Hub = function()
 -- The few things every part of the hub shares.
-local Players = game:GetService("Players")
 
 local Hub = {
 	player = Players.LocalPlayer,
@@ -85,64 +94,55 @@ parts.Settings = function()
 
 local Settings = {}
 
+-------- KINDS OF SETTING
+local function setting(item, extra)
+	for name, value in extra or {} do
+		item[name] = value
+	end
+	return item
+end
+local function toggle(id, default, name, about, extra)
+	return setting({ kind = "toggle", id = id, default = default, name = name, about = about }, extra)
+end
+local function slider(id, default, min, max, step, unit, name, about, extra)
+	return setting({ kind = "slider", id = id, default = default, min = min, max = max, step = step, unit = unit, name = name, about = about }, extra)
+end
+local function choice(id, default, name, about, options, extra)
+	return setting({ kind = "choice", id = id, default = default, name = name, about = about, options = options }, extra)
+end
+
 -------- SHOWN ON MORE THAN ONE PAGE
 local teamCheck = {
-	kind = "toggle",
-	id = "teamCheck",
-	default = true,
-	action = "teamCheck",
-	name = "Team check",
+	kind = "toggle", id = "teamCheck", default = true, action = "teamCheck", name = "Team check",
 	about = "Leaves teammates out of ESP and automatic targeting",
 }
 local landSide = {
-	kind = "choice",
-	id = "landSide",
-	default = "Behind",
-	name = "Where you land",
+	kind = "choice", id = "landSide", default = "Behind", name = "Where you land",
 	about = "Which side of the player you appear on",
 	options = { { "Behind", "Behind" }, { "Front", "In front" }, { "Above", "Above" } },
 }
 local landGap = {
-	kind = "slider",
-	id = "landGap",
-	default = 3,
-	min = 1,
-	max = 50,
-	step = 1,
-	unit = "studs",
-	name = "Gap",
+	kind = "slider", id = "landGap", default = 3, min = 1, max = 50, step = 1, unit = "studs", name = "Gap",
 	about = "How far away from them you land",
 }
 
 -------- PAGES
 Settings.pages = {
 	{
-		name = "Home",
-		icon = "home",
-		about = "",
-		sections = { { items = { { kind = "custom", build = "home" } } } },
+		name = "Home", icon = "home", about = "", sections = { { items = { { kind = "custom", build = "home" } } } },
 	},
 	{
-		name = "Teleport",
-		icon = "map-pin",
-		about = "Jump to a place or a person",
+		name = "Teleport", icon = "map-pin", about = "Jump to a place or a person",
 		sections = {
 			{
 				items = {
-					{ kind = "toggle", id = "teleport", default = true, action = "teleport",
-						name = "Teleport", about = "Press the key to go to your target. On a phone, tap the ground" },
-					{ kind = "choice", id = "tpMode", default = "Mouse",
-						name = "Go to", about = "What you jump to when you press the key", options = { { "Mouse", "My mouse" }, { "Forward", "In front" }, { "Nearest", "Players" }, { "Any", "Players + NPCs" } } },
-					{ kind = "toggle", id = "tpAssist", default = true,
-						name = "Mouse assist", about = '"Players" and "Players + NPCs" go to whoever is closest to your mouse' },
-					{ kind = "slider", id = "tpStuds", default = 40, min = 1, max = 500, step = 5, unit = "studs",
-						name = "Distance in front", about = 'How far "In front" takes you' },
-					{ kind = "toggle", id = "tpWalls", default = true,
-						name = "Stop at walls", about = '"In front" stops before a wall instead of going through it' },
-					{ kind = "toggle", id = "tpPreview", default = true,
-						name = "Show where I'll land", about = "Marks the spot, or draws a box around the player" },
-					{ kind = "toggle", id = "tpTap", default = true,
-						name = "Tap to teleport", about = "On phones, tapping the world teleports you" },
+					toggle("teleport", true, "Teleport", "Press the key to go to your target. On a phone, tap the ground", { action = "teleport" }),
+					choice("tpMode", "Mouse", "Go to", "What you jump to when you press the key", { { "Mouse", "My mouse" }, { "Forward", "In front" }, { "Nearest", "Players" }, { "Any", "Players + NPCs" } }),
+					toggle("tpAssist", true, "Mouse assist", '"Players" and "Players + NPCs" go to whoever is closest to your mouse'),
+					slider("tpStuds", 40, 1, 500, 5, "studs", "Distance in front", 'How far "In front" takes you'),
+					toggle("tpWalls", true, "Stop at walls", '"In front" stops before a wall instead of going through it'),
+					toggle("tpPreview", true, "Show where I'll land", "Marks the spot, or draws a box around the player"),
+					toggle("tpTap", true, "Tap to teleport", "On phones, tapping the world teleports you"),
 				},
 			},
 			{ name = "Teleporting to players", items = { landSide, landGap, teamCheck } },
@@ -150,219 +150,193 @@ Settings.pages = {
 		},
 	},
 	{
-		name = "Lock on",
-		icon = "crosshair",
-		about = "Teleport to one person and stay with them",
+		name = "Lock on", icon = "crosshair", about = "Teleport to one person and stay with them",
 		sections = {
 			{
 				items = {
-					{ kind = "toggle", id = "lockOn", default = false, session = true, action = "lock", ownPopup = true,
-						name = "Lock on", about = "Teleports you to someone and keeps you with them" },
-					{ kind = "choice", id = "lockPick", default = "Mouse",
-						name = "Who it picks", about = "You can also press the target button next to a name in Players", options = { { "Mouse", "Near my mouse" }, { "Near", "Closest to me" } } },
-					{ kind = "toggle", id = "lockStick", default = true,
-						name = "Stay with them", about = "Turn off to teleport once and just keep the circle on them" },
-					{ kind = "toggle", id = "lockFace", default = true,
-						name = "Face them", about = "Keeps your character turned toward them" },
-					{ kind = "toggle", id = "lockNpcs", default = true,
-						name = "Include NPCs", about = "Also locks on to characters that aren't players" },
+					toggle("lockOn", false, "Lock on", "Teleports you to someone and keeps you with them", { session = true, action = "lock", ownPopup = true }),
+					choice("lockPick", "Mouse", "Who it picks", "You can also press the target button next to a name in Players", { { "Mouse", "Near my mouse" }, { "Near", "Closest to me" } }),
+					toggle("lockStick", true, "Stay with them", "Turn off to teleport once and just keep the circle on them"),
+					toggle("lockReset", true, "Reset when they die", "Lets go when they die. Turn off to wait for them to respawn"),
+					toggle("lockFace", true, "Face them", "Keeps your character turned toward them"),
+					toggle("lockNpcs", true, "Include NPCs", "Also locks on to characters that aren't players"),
 				},
 			},
 			{ name = "Where you stand", items = { landSide, landGap, teamCheck } },
 			{
 				name = "Circle",
 				items = {
-					{ kind = "toggle", id = "lockPreview", default = true,
-						name = "Show who's next", about = "A thin circle on whoever you'd lock on to" },
-					{ kind = "choice", id = "lockColor", default = "Red",
-						name = "Colour", about = "The circle around whoever you're locked on to", options = { { "Red", "Red" }, { "Gold", "Gold" }, { "Accent", "Accent" } } },
-					{ kind = "slider", id = "lockCircle", default = 100, min = 50, max = 250, step = 10, unit = "%",
-						name = "Circle size", about = "How big the circle is around them" },
+					toggle("lockPreview", true, "Show who's next", "A thin circle on whoever you'd lock on to"),
+					choice("lockColor", "Red", "Colour", "The circle around whoever you're locked on to", { { "Red", "Red" }, { "Gold", "Gold" }, { "Accent", "Accent" } }),
+					slider("lockCircle", 100, 50, 250, 10, "%", "Circle size", "How big the circle is around them"),
 				},
 			},
 		},
 	},
 	{
-		name = "Players",
-		icon = "users",
-		about = "Teleport to someone or watch them play",
+		name = "Aimbot", icon = "target", about = "Turns your camera onto whoever is closest to your mouse",
+		sections = {
+			{
+				items = {
+					toggle("aimbot", false, "Aimbot", "Aims at people inside the circle. On phones it aims all the time", { session = true, action = "aimbot" }),
+					choice("aimWhen", "Hold", "Aims while I'm", "What you hold to make it aim. Controllers use the triggers", { { "Hold", "Right-clicking" }, { "Shoot", "Shooting" }, { "Always", "Always" } }),
+					choice("aimPart", "Head", "Aims at", "Closest is whichever is nearer to your mouse", { { "Head", "Head" }, { "Body", "Body" }, { "Near", "Closest" } }),
+					slider("aimSmooth", 30, 0, 100, 5, "%", "Smoothness", "0 snaps straight to them, 100 glides over slowly"),
+					slider("aimLead", 0, 0, 500, 10, "ms", "Aim ahead", "For slow bullets. Aims where they'll be this much later"),
+				},
+			},
+			{
+				name = "Who it picks",
+				items = {
+					toggle("aimReset", true, "Reset when they die", "Goes to the next person. Turn off to wait for them to respawn"),
+					toggle("aimWalls", true, "Skip people behind walls", "Only aims at someone you could actually hit"),
+					toggle("aimNpcs", true, "Include NPCs", "Also aims at characters that aren't players"),
+					teamCheck,
+				},
+			},
+			{
+				name = "Look",
+				items = {
+					slider("aimCircle", 20, 2, 100, 2, "%", "Circle size", "How close to your mouse someone has to be"),
+					toggle("aimRing", true, "Show the circle", "The ring around your mouse"),
+					toggle("aimLine", true, "Show the line", "A line from your mouse to your target"),
+					choice("aimColor", "Accent", "Colour", "The circle, the line and the marker", { { "Accent", "Accent" }, { "Red", "Red" }, { "Rainbow", "Rainbow" } }),
+				},
+			},
+		},
+	},
+	{
+		name = "Players", icon = "users", about = "Teleport to someone or watch them play",
 		sections = { { items = { { kind = "custom", build = "players" } } } },
 	},
 	{
-		name = "Move",
-		icon = "footprints",
-		about = "Speed, jumping, spinning and walls",
+		name = "Move", icon = "footprints", about = "Speed, jumping, spinning and walls",
 		sections = {
 			{
 				name = "Walk speed",
 				items = {
-					{ kind = "toggle", id = "speedOn", default = false, session = true, action = "speed",
-						name = "Speed boost", about = "Uses the speed below instead of the game's" },
-					{ kind = "slider", id = "speed", default = 24, min = 0, max = 300, step = 2, unit = "studs/s", needs = "speedOn",
-						name = "Walk speed", about = "How fast you run. Most games use 16" },
+					toggle("speedOn", false, "Speed boost", "Uses the speed below instead of the game's", { session = true, action = "speed" }),
+					slider("speed", 24, 0, 300, 2, "studs/s", "Walk speed", "How fast you run. Most games use 16", { needs = "speedOn" }),
 				},
 			},
 			{
 				name = "Jumping",
 				items = {
-					{ kind = "toggle", id = "jumpOn", default = false, session = true, action = "jump",
-						name = "Jump boost", about = "Uses the height below instead of the game's" },
-					{ kind = "slider", id = "jump", default = 20, min = 0, max = 500, step = 5, unit = "studs", needs = "jumpOn",
-						name = "Jump height", about = "How high you jump. Most games use about 7" },
-					{ kind = "toggle", id = "airJump", default = false, session = true,
-						name = "Infinite jump", about = "Jump again while you're in the air" },
+					toggle("jumpOn", false, "Jump boost", "Uses the height below instead of the game's", { session = true, action = "jump" }),
+					slider("jump", 20, 0, 500, 5, "studs", "Jump height", "How high you jump. Most games use about 7", { needs = "jumpOn" }),
+					toggle("airJump", false, "Infinite jump", "Jump again while you're in the air", { session = true }),
 				},
 			},
 			{
 				name = "Auto rotate",
 				items = {
-					{ kind = "toggle", id = "spinOn", default = false, session = true, action = "spin",
-						name = "Auto rotate", about = "Spins your character around" },
-					{ kind = "slider", id = "spin", default = 360, min = 30, max = 3600, step = 30, unit = "deg/s", needs = "spinOn",
-						name = "Spin speed", about = "360 is one full turn every second" },
+					toggle("spinOn", false, "Auto rotate", "Spins your character around", { session = true, action = "spin" }),
+					slider("spin", 360, 30, 3600, 30, "deg/s", "Spin speed", "360 is one full turn every second", { needs = "spinOn" }),
 				},
 			},
 			{
 				name = "Walls",
 				items = {
-					{ kind = "toggle", id = "noclip", default = false, session = true, action = "noclip",
-						name = "Walk through walls", about = "You still stand on the ground" },
+					toggle("noclip", false, "Walk through walls", "You still stand on the ground", { session = true, action = "noclip" }),
 				},
 			},
 		},
 	},
 	{
-		name = "Fly",
-		icon = "plane",
-		about = "Works on keyboard, controller and phone",
+		name = "Fly", icon = "plane", about = "Works on keyboard, controller and phone",
 		sections = {
 			{
 				items = {
-					{ kind = "toggle", id = "fly", default = false, session = true, action = "fly",
-						name = "Fly", about = "Move like normal, and steer by looking around" },
-					{ kind = "slider", id = "flySpeed", default = 60, min = 10, max = 500, step = 10, unit = "studs/s",
-						name = "Fly speed", about = "How fast you fly" },
-					{ kind = "choice", id = "flyMode", default = "Keys", action = "flyMode",
-						name = "Steering", about = "Fly where the camera faces, or toward your mouse", options = { { "Keys", "Camera" }, { "Look", "Mouse" } } },
-					{ kind = "toggle", id = "flyUp", default = true,
-						name = "Ascend", about = "Jump (Space) takes you up. Phones get a button" },
-					{ kind = "toggle", id = "flyDown", default = true,
-						name = "Descend", about = "Left Ctrl takes you down. Phones get a button" },
-					{ kind = "toggle", id = "flyLevel", default = false,
-						name = "Stay level", about = "Looking up or down doesn't change your height" },
-					{ kind = "slider", id = "flyGlide", default = 25, min = 0, max = 100, step = 5, unit = "%",
-						name = "Glide", about = "0 stops you instantly, 100 floats to a stop" },
-					{ kind = "toggle", id = "flyWalls", default = true, name = "Fly through walls", about = "Turn off to bump into things" },
+					toggle("fly", false, "Fly", "Move like normal, and steer by looking around", { session = true, action = "fly" }),
+					slider("flySpeed", 60, 10, 500, 10, "studs/s", "Fly speed", "How fast you fly"),
+					choice("flyMode", "Keys", "Steering", "Fly where the camera faces, or toward your mouse", { { "Keys", "Camera" }, { "Look", "Mouse" } }, { action = "flyMode" }),
+					toggle("flyUp", true, "Ascend", "Jump (Space) takes you up. Phones get a button"),
+					toggle("flyDown", true, "Descend", "Left Ctrl takes you down. Phones get a button"),
+					toggle("flyLevel", false, "Stay level", "Looking up or down doesn't change your height"),
+					slider("flyGlide", 25, 0, 100, 5, "%", "Glide", "0 stops you instantly, 100 floats to a stop"),
+					toggle("flyWalls", true, "Fly through walls", "Turn off to bump into things"),
 				},
 			},
 		},
 	},
 	{
-		name = "Free cam",
-		icon = "camera",
-		about = "Fly the camera around while your character stays put",
+		name = "Free cam", icon = "camera", about = "Fly the camera around while your character stays put",
 		sections = {
 			{
 				items = {
-					{ kind = "toggle", id = "freecam", default = false, session = true, action = "freecam", ownPopup = true,
-						name = "Free cam", about = "Move like normal. Hold right-click to look, Space goes up, Left Ctrl goes down" },
-					{ kind = "slider", id = "freecamSpeed", default = 60, min = 5, max = 500, step = 5, unit = "studs/s",
-						name = "Camera speed", about = "The mouse wheel changes this too. Hold Shift to go 3 times faster" },
-					{ kind = "slider", id = "freecamTurn", default = 100, min = 10, max = 300, step = 10, unit = "%",
-						name = "Look speed", about = "How fast the camera turns" },
-					{ kind = "slider", id = "freecamView", default = 70, min = 10, max = 120, step = 5, unit = "deg",
-						name = "Field of view", about = "Lower zooms in, higher fits more in. Most games use 70" },
-					{ kind = "slider", id = "freecamGlide", default = 25, min = 0, max = 100, step = 5, unit = "%",
-						name = "Glide", about = "0 stops you instantly, 100 floats to a stop" },
+					toggle("freecam", false, "Free cam", "Move like normal. Hold right-click to look, Space goes up, Left Ctrl goes down", { session = true, action = "freecam", ownPopup = true }),
+					slider("freecamSpeed", 60, 5, 500, 5, "studs/s", "Camera speed", "The mouse wheel changes this too. Hold Shift to go 3 times faster"),
+					slider("freecamTurn", 100, 10, 300, 10, "%", "Look speed", "How fast the camera turns"),
+					slider("freecamView", 70, 10, 120, 5, "deg", "Field of view", "Lower zooms in, higher fits more in. Most games use 70"),
+					slider("freecamGlide", 25, 0, 100, 5, "%", "Glide", "0 stops you instantly, 100 floats to a stop"),
 				},
 			},
 		},
 	},
 	{
-		name = "ESP",
-		icon = "eye",
-		about = "See people through walls",
+		name = "ESP", icon = "eye", about = "See people through walls",
 		sections = {
 			{
 				items = {
-					{ kind = "toggle", id = "esp", default = true, action = "esp",
-						name = "ESP", about = "Marks other players, even behind walls" },
-					{ kind = "toggle", id = "espNpcs", default = false,
-						name = "Show NPCs", about = "Also marks characters that aren't players" },
+					toggle("esp", true, "ESP", "Marks other players, even behind walls", { action = "esp" }),
+					toggle("espNpcs", false, "Show NPCs", "Also marks characters that aren't players"),
 					teamCheck,
 				},
 			},
 			{
 				name = "What it shows",
 				items = {
-					{ kind = "choice", id = "espStyle", default = "Box",
-						name = "Style", about = "A box around them, a glow on their body, or both", options = { { "Box", "Box" }, { "Glow", "Glow" }, { "Both", "Both" } } },
-					{ kind = "toggle", id = "espNames", default = true, name = "Name", about = "Their name above the box" },
-					{ kind = "toggle", id = "espHealth", default = true, name = "Health", about = "A health bar and how much they have left" },
-					{ kind = "toggle", id = "espDistance", default = true, name = "Distance", about = "How many studs away they are" },
-					{ kind = "toggle", id = "espFacing", default = true, name = "Facing line", about = "A line pointing the way they're facing" },
+					choice("espStyle", "Box", "Style", "A box around them, a glow on their body, or both", { { "Box", "Box" }, { "Glow", "Glow" }, { "Both", "Both" } }),
+					toggle("espNames", true, "Name", "Their name above the box"),
+					toggle("espHealth", true, "Health", "A health bar and how much they have left"),
+					toggle("espDistance", true, "Distance", "How many studs away they are"),
+					toggle("espFacing", true, "Facing line", "A line pointing the way they're facing"),
 				},
 			},
 			{
 				name = "Colour and range",
 				items = {
-					{ kind = "choice", id = "espColor", default = "Team",
-						name = "Colour by", about = "Their team's colour, friend or enemy, or your accent colour", options = { { "Team", "Team" }, { "Side", "Friend / foe" }, { "Accent", "Accent" } } },
-					{ kind = "slider", id = "espRange", default = 2000, min = 50, max = 10000, step = 50, unit = "studs",
-						name = "Range", about = "Hides anyone further away than this" },
+					choice("espColor", "Team", "Colour by", "Their team's colour, friend or enemy, or your accent colour", { { "Team", "Team" }, { "Side", "Friend / foe" }, { "Accent", "Accent" } }),
+					slider("espRange", 2000, 50, 10000, 50, "studs", "Range", "Hides anyone further away than this"),
 				},
 			},
 		},
 	},
 	{
-		name = "Performance",
-		icon = "gauge",
-		about = "Make the game run smoother on your screen",
+		name = "Performance", icon = "gauge", about = "Make the game run smoother on your screen",
 		sections = {
 			{ items = { { kind = "custom", build = "stats" } } },
 			{
 				name = "Boosts",
 				items = {
 					{ kind = "custom", build = "preset" },
-					{ kind = "toggle", id = "noShadows", default = false, name = "Hide shadows", about = "Usually the biggest boost" },
-					{ kind = "toggle", id = "noParticles", default = false,
-						name = "Hide particles", about = "Particles, trails, smoke, fire and sparkles" },
-					{ kind = "toggle", id = "noEffects", default = false,
-						name = "Hide screen effects", about = "Bloom, blur, sun rays and colour filters" },
-					{ kind = "toggle", id = "noMaterials", default = false,
-						name = "Simple materials", about = "Makes every part smooth plastic" },
-					{ kind = "toggle", id = "noTextures", default = false,
-						name = "Hide textures", about = "Hides repeating textures on parts" },
+					toggle("noShadows", false, "Hide shadows", "Usually the biggest boost"),
+					toggle("noParticles", false, "Hide particles", "Particles, trails, smoke, fire and sparkles"),
+					toggle("noEffects", false, "Hide screen effects", "Bloom, blur, sun rays and colour filters"),
+					toggle("noMaterials", false, "Simple materials", "Makes every part smooth plastic"),
+					toggle("noTextures", false, "Hide textures", "Hides repeating textures on parts"),
 				},
 			},
 			{
 				name = "On screen",
 				items = {
-					{ kind = "toggle", id = "fpsCounter", default = false,
-						name = "FPS counter", about = "Shows FPS and ping in the corner" },
+					toggle("fpsCounter", false, "FPS counter", "Shows FPS and ping in the corner"),
 				},
 			},
 		},
 	},
 	{
-		name = "Keys",
-		icon = "keyboard",
-		about = "Click a key, then press the new one",
+		name = "Keys", icon = "keyboard", about = "Click a key, then press the new one",
 		sections = { { items = { { kind = "custom", build = "keys" } } } },
 	},
 	{
-		name = "Settings",
-		icon = "settings",
-		about = "Make the hub look how you like",
+		name = "Settings", icon = "settings", about = "Make the hub look how you like",
 		sections = {
 			{
 				name = "Colours",
 				items = {
 					{
-						kind = "swatches",
-						id = "accent",
-						default = "Clay",
-						name = "Accent",
+						kind = "swatches", id = "accent", default = "Clay", name = "Accent",
 						about = "The colour of switches, sliders and highlights",
 						options = {
 							{ "Clay" },
@@ -376,39 +350,29 @@ Settings.pages = {
 							{ "Custom" },
 						},
 					},
-					{ kind = "slider", id = "hue", default = 210, min = 0, max = 360, step = 2, unit = "", picks = { "accent", "Custom" },
-						name = "Custom accent", about = "Slide through every colour. Used by the last circle above" },
-					{ kind = "choice", id = "theme", default = "Midnight",
-						name = "Background", about = "The colour of the menu itself", options = { { "Midnight", "Midnight" }, { "Black", "Black" }, { "Slate", "Slate" }, { "Warm", "Warm" } } },
+					slider("hue", 210, 0, 360, 2, "", "Custom accent", "Slide through every colour. Used by the last circle above", { picks = { "accent", "Custom" } }),
+					choice("theme", "Midnight", "Background", "The colour of the menu itself", { { "Midnight", "Midnight" }, { "Black", "Black" }, { "Slate", "Slate" }, { "Warm", "Warm" } }),
 					{ kind = "image", id = "image", default = "",
 						name = "Background image", about = "Paste an image or decal ID, or its link" },
-					{ kind = "slider", id = "imageStrength", default = 45, min = 5, max = 100, step = 5, unit = "%",
-						name = "Image strength", about = "How clearly the background image shows" },
+					slider("imageStrength", 45, 5, 100, 5, "%", "Image strength", "How clearly the background image shows"),
 				},
 			},
 			{
 				name = "Menu",
 				items = {
-					{ kind = "slider", id = "size", default = 100, min = 70, max = 150, step = 5, unit = "%",
-						name = "Menu size", about = "Makes everything in the menu bigger or smaller" },
-					{ kind = "slider", id = "glass", default = 4, min = 0, max = 60, step = 2, unit = "%",
-						name = "See-through", about = "How much of the game shows through the menu" },
-					{ kind = "slider", id = "corner", default = 10, min = 0, max = 18, step = 1, unit = "px",
-						name = "Rounded corners", about = "0 is square" },
-					{ kind = "toggle", id = "border", default = true,
-						name = "Moving border", about = "Light that travels around the edge of the menu" },
-					{ kind = "toggle", id = "animations", default = true,
-						name = "Animations", about = "Turn off to make everything instant" },
-					{ kind = "toggle", id = "openOnJoin", default = true,
-						name = "Open when I join", about = "Turn off to start with just the logo" },
+					slider("size", 100, 70, 150, 5, "%", "Menu size", "Makes everything in the menu bigger or smaller"),
+					slider("glass", 4, 0, 60, 2, "%", "See-through", "How much of the game shows through the menu"),
+					slider("corner", 10, 0, 18, 1, "px", "Rounded corners", "0 is square"),
+					toggle("border", true, "Moving border", "Light that travels around the edge of the menu"),
+					toggle("animations", true, "Animations", "Turn off to make everything instant"),
+					toggle("openOnJoin", true, "Open when I join", "Turn off to start with just the logo"),
 				},
 			},
 			{
 				name = "On screen",
 				items = {
-					{ kind = "toggle", id = "chips", default = true,
-						name = "Status bar", about = "Shows what's on at the bottom. Tap one to switch it" },
-					{ kind = "toggle", id = "toasts", default = true, name = "Pop-ups", about = "Says what changed when you press a key" },
+					toggle("chips", true, "Status bar", "Shows what's on at the bottom. Tap one to switch it"),
+					toggle("toasts", true, "Pop-ups", "Says what changed when you press a key"),
 				},
 			},
 			{ name = "Your setup", items = { { kind = "custom", build = "setup" } } },
@@ -420,6 +384,7 @@ Settings.pages = {
 Settings.quick = {
 	{ id = "teleport", icon = "map-pin", name = "Teleport", always = true },
 	{ id = "lockOn", icon = "crosshair", name = "Lock on", always = true },
+	{ id = "aimbot", icon = "target", name = "Aimbot", always = true },
 	{ id = "speedOn", icon = "zap", name = "Speed", always = true },
 	{ id = "jumpOn", icon = "chevrons-up", name = "Jump", always = false },
 	{ id = "airJump", icon = "feather", name = "Air jump", always = false },
@@ -437,6 +402,7 @@ Settings.actions = {
 	{ id = "hub", name = "Show or hide the hub", key = "H", pad = "DPadUp" },
 	{ id = "teleport", name = "Teleport", key = "X", pad = "ButtonY" },
 	{ id = "lock", name = "Lock on", key = "V", pad = "DPadRight" },
+	{ id = "aimbot", name = "Aimbot", key = "T", pad = "" },
 	{ id = "tpMode", name = "Change what you teleport to", key = "B", pad = "" },
 	{ id = "tpBack", name = "Go back to where you were", key = "", pad = "" },
 	{ id = "tpPage", name = "Open the Teleport tab", key = "P", pad = "" },
@@ -669,8 +635,7 @@ parts.Boost = function()
 -- Performance switches. Each one changes things on your screen only, and puts them back when it's turned off.
 local Lighting = game:GetService("Lighting")
 
-local Hub = use("Hub")
-local Store = use("Store")
+local Hub, Store = use("Hub", "Store")
 
 local Boost = {}
 
@@ -842,11 +807,8 @@ end
 -------- ======== TARGETS
 parts.Targets = function()
 -- Everyone you could teleport to, watch or mark: players and NPCs.
-local Players = game:GetService("Players")
-local UserInputService = game:GetService("UserInputService")
 
-local Hub = use("Hub")
-local Store = use("Store")
+local Hub, Store = use("Hub", "Store")
 
 local Targets = {}
 
@@ -910,15 +872,30 @@ function Targets.npcModels()
 end
 
 -------- PICKING SOMEONE
--- Whoever is closest to your mouse on the screen, or closest to you. Leaves out teammates if Team check is on
+-- Where your mouse is. Phones and controllers have no mouse, so they use the middle of the screen
+function Targets.aimPoint()
+	if using("KeyboardAndMouse") then return UserInputService:GetMouseLocation() end
+	return workspace.CurrentCamera.ViewportSize / 2
+end
+
+-- Runs `run(player, model)` for everyone you could pick. Leaves out teammates if Team check is on
+function Targets.each(npcsToo, run)
+	for _, other in Players:GetPlayers() do
+		if other ~= Hub.player and not Targets.isSkipped(other) then run(other, other.Character) end
+	end
+	if npcsToo then
+		for _, model in Targets.npcModels() do
+			run(nil, model)
+		end
+	end
+end
+
+-- Whoever is closest to your mouse on the screen, or closest to you
 function Targets.pick(byMouse, npcsToo)
 	local camera = workspace.CurrentCamera
 	local _, _, myRoot = Hub.me()
 	local from = if myRoot then myRoot.Position else camera.CFrame.Position
-	-- Phones and controllers have no mouse, so they use the middle of the screen
-	local aim = if UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse
-		then UserInputService:GetMouseLocation()
-		else camera.ViewportSize / 2
+	local aim = Targets.aimPoint()
 
 	local bestPlayer, bestModel, bestScore = nil, nil, math.huge
 	local function consider(player, model)
@@ -934,14 +911,7 @@ function Targets.pick(byMouse, npcsToo)
 		end
 	end
 
-	for _, other in Players:GetPlayers() do
-		if other ~= Hub.player and not Targets.isSkipped(other) then consider(other, other.Character) end
-	end
-	if npcsToo then
-		for _, model in Targets.npcModels() do
-			consider(nil, model)
-		end
-	end
+	Targets.each(npcsToo, consider)
 	return bestPlayer, bestModel
 end
 
@@ -961,8 +931,6 @@ end
 -------- ======== MOTION
 parts.Motion = function()
 -- Every UI animation goes through here, so they all feel the same and can all be switched off.
-local GuiService = game:GetService("GuiService")
-local TweenService = game:GetService("TweenService")
 
 local Motion = {
 	enabled = true, -- the Animations setting
@@ -972,14 +940,10 @@ local function info(seconds, style, direction) return TweenInfo.new(seconds, sty
 local Style, Direction = Enum.EasingStyle, Enum.EasingDirection
 
 local KINDS = {
-	press = info(0.08, Style.Quad, Direction.Out),
-	release = info(0.28, Style.Back, Direction.Out),
-	hover = info(0.14, Style.Quad, Direction.Out),
-	switch = info(0.2, Style.Quint, Direction.Out),
-	enter = info(0.28, Style.Back, Direction.Out),
-	open = info(0.34, Style.Quint, Direction.Out),
-	exit = info(0.16, Style.Quad, Direction.In),
-	move = info(0.28, Style.Quint, Direction.Out),
+	press = info(0.08, Style.Quad, Direction.Out), release = info(0.28, Style.Back, Direction.Out),
+	hover = info(0.14, Style.Quad, Direction.Out), switch = info(0.2, Style.Quint, Direction.Out),
+	enter = info(0.28, Style.Back, Direction.Out), open = info(0.34, Style.Quint, Direction.Out),
+	exit = info(0.16, Style.Quad, Direction.In), move = info(0.28, Style.Quint, Direction.Out),
 	fade = info(0.22, Style.Quad, Direction.Out),
 }
 -- Things that move or resize. With reduced motion on, these jump straight to the end and only fades play
@@ -1022,11 +986,8 @@ end
 -------- ======== THEME
 parts.Theme = function()
 -- Colours, corners and see-through. Everything painted here updates by itself when the look changes.
-local GuiService = game:GetService("GuiService")
 
-local Hub = use("Hub")
-local Motion = use("Motion")
-local Store = use("Store")
+local Hub, Motion, Store = use("Hub", "Motion", "Store")
 
 local Theme = {
 	colors = {},
@@ -1041,14 +1002,8 @@ local BACKGROUNDS = {
 	Warm = { Window = rgb(30, 26, 24), Side = rgb(23, 20, 18), Card = rgb(41, 36, 33), Field = rgb(60, 52, 48), Line = rgb(88, 77, 70) },
 }
 local ACCENTS = {
-	Clay = rgb(217, 119, 87),
-	Purple = rgb(146, 122, 245),
-	Blue = rgb(80, 150, 250),
-	Cyan = rgb(60, 192, 214),
-	Green = rgb(66, 194, 128),
-	Gold = rgb(234, 180, 70),
-	Red = rgb(238, 96, 102),
-	Pink = rgb(238, 114, 184),
+	Clay = rgb(217, 119, 87), Purple = rgb(146, 122, 245), Blue = rgb(80, 150, 250), Cyan = rgb(60, 192, 214),
+	Green = rgb(66, 194, 128), Gold = rgb(234, 180, 70), Red = rgb(238, 96, 102), Pink = rgb(238, 114, 184),
 }
 local TEXT, MUTED = rgb(246, 244, 251), rgb(176, 171, 193)
 
@@ -1184,7 +1139,6 @@ local ICONS = {
 	["home"] = { 16898613509, 820, 147 },
 	["map-pin"] = { 16898613613, 820, 257 },
 	["users"] = { 16898613869, 967, 98 },
-	["user"] = { 16898613869, 661, 869 },
 	["footprints"] = { 16898613353, 918, 710 },
 	["plane"] = { 16898613699, 98, 820 },
 	["camera"] = { 16898612819, 967, 563 },
@@ -1208,17 +1162,11 @@ local ICONS = {
 	["rotate"] = { 16898613699, 869, 453 },
 	["brick-wall"] = { 16898612819, 918, 306 },
 	["bot"] = { 16898612819, 869, 98 },
-	["shield"] = { 16898613777, 869, 0 },
-	["wifi"] = { 16898613869, 869, 808 },
-	["timer"] = { 16898613869, 918, 0 },
-	["server"] = { 16898613777, 771, 0 },
-	["tag"] = { 16898613777, 967, 906 },
-	["heart"] = { 16898613509, 661, 771 },
 	["power"] = { 16898613699, 820, 147 },
 	["reset"] = { 16898613699, 404, 869 },
 	["crosshair"] = { 16898613044, 453, 869 },
+	["target"] = { 16898613869, 514, 771 },
 	["feather"] = { 16898613353, 771, 98 },
-	["sparkles"] = { 16898613777, 918, 49 },
 }
 
 local Icons = {}
@@ -1237,19 +1185,13 @@ end
 -------- ======== UI
 parts.Ui = function()
 -- The building blocks every page is made of: text, cards, rows, buttons, switches, sliders.
-local GuiService = game:GetService("GuiService")
-local UserInputService = game:GetService("UserInputService")
 
-local Hub = use("Hub")
-local Icons = use("Icons")
-local Motion = use("Motion")
-local Settings = use("Settings")
-local Theme = use("Theme")
+local Hub, Icons, Motion, Settings, Theme = use("Hub", "Icons", "Motion", "Settings", "Theme")
 
 local Ui = {}
 
 -- Fingers need bigger targets than a mouse does
-Ui.touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+Ui.touch = using("Touch")
 Ui.tap = if Ui.touch then 44 else 36
 Ui.boxHeight = if Ui.touch then 44 else 34 -- number and search boxes
 
@@ -1277,11 +1219,14 @@ local function merge(base, extra)
 	return base
 end
 
+-- An invisible full-width frame that grows with what's inside it
+function Ui.stack(parent)
+	return make("Frame", { Size = UDim2.fromScale(1, 0), AutomaticSize = "Y", BackgroundTransparency = 1, Parent = parent })
+end
+
 local STYLES = {
-	huge = { Enum.Font.BuilderSansExtraBold, 24, "Text" },
-	title = { Enum.Font.BuilderSansBold, 17, "Text" },
-	label = { Enum.Font.BuilderSansBold, 15, "Text" },
-	body = { Enum.Font.BuilderSansMedium, 15, "Muted" },
+	huge = { Enum.Font.BuilderSansExtraBold, 24, "Text" }, title = { Enum.Font.BuilderSansBold, 17, "Text" },
+	label = { Enum.Font.BuilderSansBold, 15, "Text" }, body = { Enum.Font.BuilderSansMedium, 15, "Muted" },
 	small = { Enum.Font.BuilderSansMedium, 14, "Muted" },
 }
 
@@ -1291,16 +1236,8 @@ function Ui.text(parent, style, text, extra)
 	return make(
 		"TextLabel",
 		merge({
-			BackgroundTransparency = 1,
-			Size = UDim2.fromScale(1, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
-			Font = look[1],
-			TextSize = look[2],
-			Text = text,
-			TextWrapped = true,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			Paint = { TextColor3 = look[3] },
-			Parent = parent,
+			BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = "Y", Font = look[1], TextSize = look[2],
+			Text = text, TextWrapped = true, TextXAlignment = "Left", Paint = { TextColor3 = look[3] }, Parent = parent,
 		}, extra)
 	)
 end
@@ -1312,10 +1249,7 @@ function Ui.line(parent, style, text, size, extra)
 		style,
 		text,
 		merge({
-			Size = size,
-			AutomaticSize = Enum.AutomaticSize.None,
-			TextWrapped = false,
-			TextTruncate = Enum.TextTruncate.AtEnd,
+			Size = size, AutomaticSize = "None", TextWrapped = false, TextTruncate = "AtEnd",
 		}, extra)
 	)
 end
@@ -1324,10 +1258,7 @@ function Ui.icon(parent, name, size, color, extra)
 	local image = make(
 		"ImageLabel",
 		merge({
-			BackgroundTransparency = 1,
-			Size = UDim2.fromOffset(size, size),
-			Paint = { ImageColor3 = color },
-			Parent = parent,
+			BackgroundTransparency = 1, Size = UDim2.fromOffset(size, size), Paint = { ImageColor3 = color }, Parent = parent,
 		}, extra)
 	)
 	Icons.set(image, name)
@@ -1338,9 +1269,7 @@ function Ui.list(parent, gap, extra)
 	return make(
 		"UIListLayout",
 		merge({
-			Padding = UDim.new(0, gap),
-			SortOrder = Enum.SortOrder.LayoutOrder,
-			Parent = parent,
+			Padding = UDim.new(0, gap), SortOrder = "LayoutOrder", Parent = parent,
 		}, extra)
 	)
 end
@@ -1350,18 +1279,14 @@ function Ui.across(parent, gap, extra)
 		parent,
 		gap,
 		merge({
-			FillDirection = Enum.FillDirection.Horizontal,
-			VerticalAlignment = Enum.VerticalAlignment.Center,
+			FillDirection = "Horizontal", VerticalAlignment = "Center",
 		}, extra)
 	)
 end
 
 function Ui.pad(parent, x, y)
 	return make("UIPadding", {
-		PaddingLeft = UDim.new(0, x),
-		PaddingRight = UDim.new(0, x),
-		PaddingTop = UDim.new(0, y),
-		PaddingBottom = UDim.new(0, y),
+		PaddingLeft = UDim.new(0, x), PaddingRight = UDim.new(0, x), PaddingTop = UDim.new(0, y), PaddingBottom = UDim.new(0, y),
 		Parent = parent,
 	})
 end
@@ -1370,11 +1295,7 @@ function Ui.round(parent) make("UICorner", { CornerRadius = UDim.new(1, 0), Pare
 
 function Ui.stroke(parent, color, transparency)
 	return make("UIStroke", {
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-		Thickness = 1,
-		Transparency = transparency or 0,
-		Paint = { Color = color },
-		Parent = parent,
+		ApplyStrokeMode = "Border", Thickness = 1, Transparency = transparency or 0, Paint = { Color = color }, Parent = parent,
 	})
 end
 
@@ -1389,9 +1310,7 @@ function Ui.glow(parent, color, x, y, size, share, strength)
 	end
 	Theme.corner(light, share)
 	make("UIGradient", {
-		Type = Enum.GradientType.Radial,
-		Offset = Vector2.new(x, y),
-		Scale = size,
+		Type = Enum.GradientType.Radial, Offset = Vector2.new(x, y), Scale = size,
 		Transparency = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, 1 - power),
 			NumberSequenceKeypoint.new(0.5, 1 - power * 0.35),
@@ -1404,10 +1323,7 @@ end
 
 function Ui.shadow(parent, color, blur, transparency, drop)
 	local shadow = make("UIShadow", {
-		BlurRadius = UDim.new(0, blur),
-		Transparency = transparency,
-		Offset = UDim2.fromOffset(0, drop),
-		Parent = parent,
+		BlurRadius = UDim.new(0, blur), Transparency = transparency, Offset = UDim2.fromOffset(0, drop), Parent = parent,
 	})
 	if typeof(color) == "Color3" then
 		shadow.Color = color
@@ -1421,10 +1337,8 @@ function Ui.avatar(parent, userId, size, extra)
 	local picture = make(
 		"ImageLabel",
 		merge({
-			Size = UDim2.fromOffset(size, size),
-			Image = `rbxthumb://type=AvatarHeadShot&id={userId}&w=150&h=150`,
-			Paint = { BackgroundColor3 = "Field" },
-			Parent = parent,
+			Size = UDim2.fromOffset(size, size), Image = `rbxthumb://type=AvatarHeadShot&id={userId}&w=150&h=150`,
+			Paint = { BackgroundColor3 = "Field" }, Parent = parent,
 		}, extra)
 	)
 	Theme.corner(picture, 0.8)
@@ -1463,8 +1377,7 @@ end
 
 -------- BUTTONS
 local BUTTONS = {
-	normal = { fill = "Field", hover = "Hover", text = "Text" },
-	main = { fill = "Accent", hover = "Accent", text = "OnAccent" },
+	normal = { fill = "Field", hover = "Hover", text = "Text" }, main = { fill = "Accent", hover = "Accent", text = "OnAccent" },
 	danger = { fill = "Field", hover = "Bad", text = "Text" },
 }
 
@@ -1474,29 +1387,20 @@ function Ui.button(parent, options
 )
 	local look = (BUTTONS)[options.style or "normal"]
 	local hit = make("TextButton", {
-		Text = "",
-		AutoButtonColor = false,
-		BackgroundTransparency = 1,
-		Size = options.size or UDim2.fromOffset(if options.text then 110 else Ui.tap, Ui.tap),
-		Parent = parent,
+		Text = "", AutoButtonColor = false, BackgroundTransparency = 1,
+		Size = options.size or UDim2.fromOffset(if options.text then 110 else Ui.tap, Ui.tap), Parent = parent,
 	})
 	local face = make("Frame", {
-		AnchorPoint = CENTER,
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = FULL,
-		Paint = { BackgroundColor3 = look.fill },
+		AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), Size = FULL, Paint = { BackgroundColor3 = look.fill },
 		Parent = hit,
 	})
 	Theme.corner(face, 0.8)
-	Ui.across(face, 7, { HorizontalAlignment = Enum.HorizontalAlignment.Center })
+	Ui.across(face, 7, { HorizontalAlignment = "Center" })
 
 	local icon = options.icon and Ui.icon(face, options.icon, 17, look.text)
 	local label = options.text
 		and Ui.text(face, "label", options.text, {
-			Size = UDim2.new(),
-			AutomaticSize = Enum.AutomaticSize.XY,
-			TextWrapped = false,
-			Paint = { TextColor3 = look.text },
+			Size = UDim2.new(), AutomaticSize = "XY", TextWrapped = false, Paint = { TextColor3 = look.text },
 		})
 
 	local hovering = false
@@ -1508,10 +1412,7 @@ function Ui.button(parent, options
 	hit.Activated:Connect(options.onClick)
 
 	return {
-		hit = hit,
-		face = face,
-		label = label,
-		icon = icon,
+		hit = hit, face = face, label = label, icon = icon,
 		style = function(name)
 			look = (BUTTONS)[name]
 			Theme.paint(face, { BackgroundColor3 = if hovering then look.hover else look.fill }, "hover")
@@ -1529,11 +1430,8 @@ function Ui.switch(parent)
 	local stroke = Ui.stroke(track, "Line")
 	local light = Ui.shadow(track, "Accent", 14, 1, 0)
 	local knob = make("Frame", {
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 4, 0.5, 0),
-		Size = UDim2.fromOffset(18, 18),
-		Paint = { BackgroundColor3 = "Muted" },
-		Parent = track,
+		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 4, 0.5, 0), Size = UDim2.fromOffset(18, 18),
+		Paint = { BackgroundColor3 = "Muted" }, Parent = track,
 	})
 	Ui.round(knob)
 
@@ -1560,28 +1458,19 @@ local KNOB = 18
 function Ui.slider(parent, item, onChange)
 	local min, max, step = item.min, item.max, item.step
 	local hit = make("TextButton", {
-		Text = "",
-		AutoButtonColor = false,
-		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, if Ui.touch then 44 else 28),
+		Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, if Ui.touch then 44 else 28),
 		Parent = parent,
 	})
 	local rail = make("Frame", {
-		AnchorPoint = CENTER,
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(1, -KNOB, 0, 6),
-		Paint = { BackgroundColor3 = "Field" },
-		Parent = hit,
+		AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, -KNOB, 0, 6),
+		Paint = { BackgroundColor3 = "Field" }, Parent = hit,
 	})
 	Ui.round(rail)
 	local fill = make("Frame", { Size = UDim2.fromScale(0, 1), Paint = { BackgroundColor3 = "Accent" }, Parent = rail })
 	Ui.round(fill)
 	local knob = make("Frame", {
-		AnchorPoint = CENTER,
-		Size = UDim2.fromOffset(KNOB, KNOB),
-		Position = UDim2.fromScale(0, 0.5),
-		Paint = { BackgroundColor3 = "White" },
-		Parent = rail,
+		AnchorPoint = CENTER, Size = UDim2.fromOffset(KNOB, KNOB), Position = UDim2.fromScale(0, 0.5),
+		Paint = { BackgroundColor3 = "White" }, Parent = rail,
 	})
 	Ui.round(knob)
 	local light = Ui.shadow(knob, "Accent", 12, 0.6, 0)
@@ -1670,9 +1559,7 @@ end
 -- A row of options with a highlight that slides to the picked one. Returns a function that picks one
 function Ui.choice(parent, options, onPick)
 	local holder = make("Frame", {
-		Size = UDim2.new(1, 0, 0, Ui.tap),
-		Paint = { BackgroundColor3 = "Field" },
-		Parent = parent,
+		Size = UDim2.new(1, 0, 0, Ui.tap), Paint = { BackgroundColor3 = "Field" }, Parent = parent,
 	})
 	Theme.corner(holder, 0.8)
 	local pill = make("Frame", { Paint = { BackgroundColor3 = "Accent" }, Parent = holder })
@@ -1681,14 +1568,8 @@ function Ui.choice(parent, options, onPick)
 	local labels = {}
 	for index, option in options do
 		local button = make("TextButton", {
-			Text = option[2],
-			Font = Enum.Font.BuilderSansBold,
-			TextSize = 15,
-			AutoButtonColor = false,
-			BackgroundTransparency = 1,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Paint = { TextColor3 = "Muted" },
-			Parent = holder,
+			Text = option[2], Font = "BuilderSansBold", TextSize = 15, AutoButtonColor = false, BackgroundTransparency = 1,
+			TextTruncate = "AtEnd", Paint = { TextColor3 = "Muted" }, Parent = holder,
 		})
 		labels[index] = button
 		Ui.onHover(button, function(on)
@@ -1747,16 +1628,9 @@ function Ui.field(parent, placeholder, size, extra)
 	local box = make(
 		"TextBox",
 		merge({
-			Size = size,
-			Text = "",
-			PlaceholderText = placeholder,
-			ClearTextOnFocus = false,
-			ClipsDescendants = true,
-			Font = Enum.Font.BuilderSansMedium,
-			TextSize = 15,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			Paint = { BackgroundColor3 = "Field", TextColor3 = "Text", PlaceholderColor3 = "Muted" },
-			Parent = parent,
+			Size = size, Text = "", PlaceholderText = placeholder, ClearTextOnFocus = false, ClipsDescendants = true,
+			Font = "BuilderSansMedium", TextSize = 15, TextXAlignment = "Left",
+			Paint = { BackgroundColor3 = "Field", TextColor3 = "Text", PlaceholderColor3 = "Muted" }, Parent = parent,
 		}, extra)
 	)
 	Theme.corner(box, 0.8)
@@ -1773,10 +1647,7 @@ function Ui.card(parent, extra)
 	local card = make(
 		"Frame",
 		merge({
-			Size = UDim2.fromScale(1, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
-			Paint = { BackgroundColor3 = "Card" },
-			Parent = parent,
+			Size = UDim2.fromScale(1, 0), AutomaticSize = "Y", Paint = { BackgroundColor3 = "Card" }, Parent = parent,
 		}, extra)
 	)
 	Theme.corner(card, 1)
@@ -1788,10 +1659,7 @@ end
 -- A heading with a card under it. Returns the card
 function Ui.section(page, name)
 	local section = make("Frame", {
-		Size = UDim2.fromScale(1, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundTransparency = 1,
-		Parent = page,
+		Size = UDim2.fromScale(1, 0), AutomaticSize = "Y", BackgroundTransparency = 1, Parent = page,
 	})
 	Ui.list(section, 8)
 	if name then Ui.text(section, "label", name, { Paint = { TextColor3 = "Muted" } }) end
@@ -1806,35 +1674,22 @@ function Ui.row(card, clickable)
 	if card:GetAttribute("HasRows") then
 		local gap = make("Frame", { Size = UDim2.new(1, 0, 0, 1), BackgroundTransparency = 1, Parent = card })
 		make("Frame", {
-			Size = UDim2.new(1, -28, 1, 0),
-			Position = UDim2.fromOffset(14, 0),
-			BackgroundTransparency = 0.5,
-			Paint = { BackgroundColor3 = "Line" },
-			Parent = gap,
+			Size = UDim2.new(1, -28, 1, 0), Position = UDim2.fromOffset(14, 0), BackgroundTransparency = 0.5,
+			Paint = { BackgroundColor3 = "Line" }, Parent = gap,
 		})
 	end
 	card:SetAttribute("HasRows", true)
 
 	local frame = make(if clickable then "TextButton" else "Frame", {
-		Size = UDim2.fromScale(1, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundTransparency = 1,
-		Parent = card,
+		Size = UDim2.fromScale(1, 0), AutomaticSize = "Y", BackgroundTransparency = 1, Parent = card,
 	})
 	local back = make("Frame", {
-		Size = UDim2.new(1, -8, 1, -8),
-		Position = UDim2.fromOffset(4, 4),
-		BackgroundTransparency = 1,
-		ZIndex = 0,
-		Paint = { BackgroundColor3 = "Field" },
-		Parent = frame,
+		Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromOffset(4, 4), BackgroundTransparency = 1, ZIndex = 0,
+		Paint = { BackgroundColor3 = "Field" }, Parent = frame,
 	})
 	Theme.corner(back, 0.8)
 	local body = make("Frame", {
-		Size = UDim2.fromScale(1, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundTransparency = 1,
-		Parent = frame,
+		Size = UDim2.fromScale(1, 0), AutomaticSize = "Y", BackgroundTransparency = 1, Parent = frame,
 	})
 	Ui.pad(body, 14, 11)
 
@@ -1847,7 +1702,7 @@ end
 
 -- Name and description, stacked. Grows to fill whatever room the row has left
 function Ui.words(parent, name, about)
-	local column = make("Frame", { Size = UDim2.new(), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = parent })
+	local column = make("Frame", { Size = UDim2.new(), AutomaticSize = "Y", BackgroundTransparency = 1, Parent = parent })
 	make("UIFlexItem", { FlexMode = Enum.UIFlexMode.Fill, Parent = column })
 	Ui.list(column, 1)
 	local title = Ui.text(column, "title", name)
@@ -1856,7 +1711,7 @@ function Ui.words(parent, name, about)
 end
 
 -------- CONTROLLERS
-function Ui.usingPad() return UserInputService.PreferredInput == Enum.PreferredInput.Gamepad end
+function Ui.usingPad() return using("Gamepad") end
 
 -- Runs when someone switches between keyboard, controller and touch
 function Ui.onInputChange(callback) Hub.connect(UserInputService:GetPropertyChangedSignal("PreferredInput"), callback) end
@@ -1873,14 +1728,8 @@ end
 parts.Esp = function()
 -- Marks players (and NPCs) through walls. Roblox draws and moves the markers itself;
 -- this only updates the text and colours a few times a second, so it stays cheap in busy games.
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 
-local Hub = use("Hub")
-local Store = use("Store")
-local Targets = use("Targets")
-local Theme = use("Theme")
-local Ui = use("Ui")
+local Hub, Store, Targets, Theme, Ui = use("Hub", "Store", "Targets", "Theme", "Ui")
 
 local Esp = {}
 
@@ -1894,13 +1743,8 @@ local FRIEND, ENEMY = Color3.fromRGB(80, 255, 120), Color3.fromRGB(255, 80, 80)
 
 local function label(parent, y, above)
 	local text = Ui.make("TextLabel", {
-		AnchorPoint = Vector2.new(0.5, if above then 1 else 0),
-		Position = UDim2.new(0.5, 0, if above then 0 else 1, y),
-		Size = UDim2.fromOffset(240, 16),
-		BackgroundTransparency = 1,
-		Font = Enum.Font.BuilderSansBold,
-		TextSize = 14,
-		Parent = parent,
+		AnchorPoint = Vector2.new(0.5, if above then 1 else 0), Position = UDim2.new(0.5, 0, if above then 0 else 1, y),
+		Size = UDim2.fromOffset(240, 16), BackgroundTransparency = 1, Font = "BuilderSansBold", TextSize = 14, Parent = parent,
 	})
 	Ui.make("UIStroke", { Thickness = 1.5, Transparency = 0.25, Parent = text })
 	return text
@@ -1908,40 +1752,22 @@ end
 
 local function create(root, humanoid)
 	local gui = Ui.make("BillboardGui", {
-		AlwaysOnTop = true,
-		LightInfluence = 0,
-		ClipsDescendants = false,
-		ResetOnSpawn = false,
+		AlwaysOnTop = true, LightInfluence = 0, ClipsDescendants = false, ResetOnSpawn = false,
 	})
 	local box = Ui.make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = gui })
 	Ui.make("UICorner", { CornerRadius = UDim.new(0, 4), Parent = box })
 	local outline = Ui.make("UIStroke", { Thickness = 1.5, Parent = box })
 	local bar = Ui.make("Frame", {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromOffset(-5, 0),
-		Size = UDim2.new(0, 4, 1, 0),
-		BackgroundColor3 = Color3.new(0, 0, 0),
-		BackgroundTransparency = 0.4,
-		Parent = gui,
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(-5, 0), Size = UDim2.new(0, 4, 1, 0),
+		BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.4, Parent = gui,
 	})
 	local fill = Ui.make("Frame", {
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.fromScale(1, 1),
-		Parent = bar,
+		AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.fromScale(1, 1), Parent = bar,
 	})
 
 	local marker = {
-		root = root,
-		gui = gui,
-		box = box,
-		outline = outline,
-		bar = bar,
-		fill = fill,
-		name = label(gui, -4, true),
-		info = label(gui, 4, false),
-		line = nil,
-		glow = nil,
+		root = root, gui = gui, box = box, outline = outline, bar = bar, fill = fill, name = label(gui, -4, true),
+		info = label(gui, 4, false), line = nil, glow = nil,
 	}
 
 	-- Measure the character so the box fits any body
@@ -1954,19 +1780,10 @@ local function create(root, humanoid)
 	gui.Adornee = root
 
 	marker.line = Ui.make("LineHandleAdornment", {
-		Adornee = root,
-		Length = FACING_LENGTH,
-		Thickness = 3,
-		AlwaysOnTop = true,
-		ZIndex = 1,
-		Parent = Hub.world,
+		Adornee = root, Length = FACING_LENGTH, Thickness = 3, AlwaysOnTop = true, ZIndex = 1, Parent = Hub.world,
 	})
 	marker.glow = Ui.make("Highlight", {
-		Adornee = root.Parent,
-		FillTransparency = 0.75,
-		DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
-		Enabled = false,
-		Parent = Hub.world,
+		Adornee = root.Parent, FillTransparency = 0.75, DepthMode = "AlwaysOnTop", Enabled = false, Parent = Hub.world,
 	})
 	gui.Parent = Hub.world
 	return marker
@@ -2086,12 +1903,8 @@ end
 -------- ======== INPUT
 parts.Input = function()
 -- Keys and controller buttons. Each action is registered with Input.bind and can be changed in the Keys tab.
-local GuiService = game:GetService("GuiService")
-local UserInputService = game:GetService("UserInputService")
 
-local Hub = use("Hub")
-local Settings = use("Settings")
-local Store = use("Store")
+local Hub, Settings, Store = use("Hub", "Settings", "Store")
 
 local Input = {}
 
@@ -2114,7 +1927,7 @@ function Input.label(name)
 end
 
 function Input.keyFor(action)
-	local gamepad = UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
+	local gamepad = using("Gamepad")
 	return Store.get((if gamepad then "pad:" else "key:") .. action)
 end
 
@@ -2178,16 +1991,12 @@ end
 -------- ======== MOVEMENT
 parts.Movement = function()
 -- Walk speed, jumping, auto rotate, walking through walls, and flying.
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 
-local Hub = use("Hub")
-local Store = use("Store")
+local Hub, Store = use("Hub", "Store")
 
 local Movement = {
 	-- Held down by the on-screen buttons on phones
-	upHeld = false,
-	downHeld = false,
+	upHeld = false, downHeld = false,
 	-- True while Lock on is moving you along with someone
 	following = false,
 	-- True while Free cam has your controls
@@ -2313,12 +2122,7 @@ local function takeOff()
 
 	humanoid.PlatformStand = true
 	flight = {
-		character = character,
-		humanoid = humanoid,
-		root = root,
-		point = point,
-		push = push,
-		face = face,
+		character = character, humanoid = humanoid, root = root, point = point, push = push, face = face,
 		speed = root.AssemblyLinearVelocity,
 	}
 	return nil
@@ -2351,7 +2155,7 @@ local function steer(current, dt)
 	end
 	local camera = workspace.CurrentCamera
 	local look, right = camera.CFrame.LookVector, camera.CFrame.RightVector
-	if Store.get("flyMode") == "Look" and UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse then
+	if Store.get("flyMode") == "Look" and using("KeyboardAndMouse") then
 		local mouse = UserInputService:GetMouseLocation()
 		local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
 		look = (ray.Origin + ray.Direction * 1000 - current.root.Position).Unit
@@ -2467,24 +2271,14 @@ end
 -------- ======== TELEPORT
 parts.Teleport = function()
 -- Teleporting: working out where you'd land, showing it, and going there.
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 
-local Hub = use("Hub")
-local Input = use("Input")
-local Motion = use("Motion")
-local Movement = use("Movement")
-local Store = use("Store")
-local Targets = use("Targets")
-local Theme = use("Theme")
-local Ui = use("Ui")
+local Hub, Input, Motion, Movement, Store, Targets = use("Hub", "Input", "Motion", "Movement", "Store", "Targets")
+local Theme, Ui = use("Theme", "Ui")
 
 local Teleport = {
 	hovered = nil, -- the player under the mouse in the Players tab, so we can point them out
 	-- Set by Lock: who to teleport to instead of the usual target, and how to stop following someone
-	lockedOn = function() return nil end,
-	letGo = function() end,
+	lockedOn = function() return nil end, letGo = function() end,
 }
 
 local ANGLE_WEIGHT = 4 -- 0 = always the closest person, higher = favours who you're looking at
@@ -2537,14 +2331,7 @@ local function pickTarget(from)
 		end
 	end
 
-	for _, other in Players:GetPlayers() do
-		if other ~= Hub.player and not Targets.isSkipped(other) then consider(other.Character) end
-	end
-	if Store.get("tpMode") == "Any" then
-		for _, model in Targets.npcModels() do
-			consider(model)
-		end
-	end
+	Targets.each(Store.get("tpMode") == "Any", function(_, model) consider(model) end)
 	lastTarget = best
 	return best
 end
@@ -2624,14 +2411,8 @@ local function ripple(place)
 	spot.CFrame = CFrame.new(place)
 	spot.Parent = Hub.world
 	local ring = Ui.make("CylinderHandleAdornment", {
-		Adornee = spot,
-		CFrame = CFrame.Angles(math.pi / 2, 0, 0),
-		Height = 0.1,
-		Radius = 1,
-		InnerRadius = 0.7,
-		Transparency = 0.2,
-		Color3 = Theme.colors.Accent,
-		Parent = spot,
+		Adornee = spot, CFrame = CFrame.Angles(math.pi / 2, 0, 0), Height = 0.1, Radius = 1, InnerRadius = 0.7,
+		Transparency = 0.2, Color3 = Theme.colors.Accent, Parent = spot,
 	})
 	Motion.to(ring, "open", { Radius = 7, InnerRadius = 6.8, Transparency = 1 })
 	task.delay(0.5, function() spot:Destroy() end)
@@ -2747,70 +2528,33 @@ end
 -------- SHOWING IT
 local function startPreview()
 	anchor = Hub.clean(Ui.make("Part", {
-		Name = "Landing",
-		Anchored = true,
-		CanCollide = false,
-		CanQuery = false,
-		CanTouch = false,
-		CastShadow = false,
-		Transparency = 1,
-		Size = Vector3.one,
-		Parent = Hub.world,
+		Name = "Landing", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
+		Transparency = 1, Size = Vector3.one, Parent = Hub.world,
 	}))
 	local flat = CFrame.new(0, 0.1, 0) * CFrame.Angles(math.pi / 2, 0, 0)
 	local ring = Ui.make("CylinderHandleAdornment", {
-		Adornee = anchor,
-		CFrame = flat,
-		Height = 0.12,
-		Radius = 2.6,
-		InnerRadius = 2.3,
-		Transparency = 0.1,
-		Paint = { Color3 = "Accent" },
-		Parent = anchor,
+		Adornee = anchor, CFrame = flat, Height = 0.12, Radius = 2.6, InnerRadius = 2.3, Transparency = 0.1,
+		Paint = { Color3 = "Accent" }, Parent = anchor,
 	})
 	local disc = Ui.make("CylinderHandleAdornment", {
-		Adornee = anchor,
-		CFrame = flat,
-		Height = 0.05,
-		Radius = 2.3,
-		Transparency = 0.75,
-		Paint = { Color3 = "Accent" },
+		Adornee = anchor, CFrame = flat, Height = 0.05, Radius = 2.3, Transparency = 0.75, Paint = { Color3 = "Accent" },
 		Parent = anchor,
 	})
 	local ghost = Ui.make("BoxHandleAdornment", {
-		Adornee = anchor,
-		CFrame = CFrame.new(0, 2.6, 0),
-		Size = Vector3.new(4, 5, 2),
-		Transparency = 0.8,
-		Paint = { Color3 = "Accent" },
-		Parent = anchor,
+		Adornee = anchor, CFrame = CFrame.new(0, 2.6, 0), Size = Vector3.new(4, 5, 2), Transparency = 0.8,
+		Paint = { Color3 = "Accent" }, Parent = anchor,
 	})
 
 	local box = Ui.make("SelectionBox", {
-		Color3 = GOLD,
-		LineThickness = 0.06,
-		SurfaceColor3 = GOLD,
-		SurfaceTransparency = 0.93,
-		Parent = Hub.world,
+		Color3 = GOLD, LineThickness = 0.06, SurfaceColor3 = GOLD, SurfaceTransparency = 0.93, Parent = Hub.world,
 	})
 	local tag = Ui.make("BillboardGui", {
-		Size = UDim2.fromOffset(150, 24),
-		StudsOffsetWorldSpace = Vector3.new(0, -4.4, 0),
-		AlwaysOnTop = true,
-		LightInfluence = 0,
-		Enabled = false,
-		Parent = Hub.world,
+		Size = UDim2.fromOffset(150, 24), StudsOffsetWorldSpace = Vector3.new(0, -4.4, 0), AlwaysOnTop = true, LightInfluence = 0,
+		Enabled = false, Parent = Hub.world,
 	})
 	local tagText = Ui.make("TextLabel", {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0),
-		Size = UDim2.fromScale(0, 1),
-		AutomaticSize = Enum.AutomaticSize.X,
-		BackgroundColor3 = GOLD,
-		TextColor3 = Color3.fromRGB(40, 30, 5),
-		Font = Enum.Font.BuilderSansBold,
-		TextSize = 14,
-		Parent = tag,
+		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.fromScale(0, 1), AutomaticSize = "X",
+		BackgroundColor3 = GOLD, TextColor3 = Color3.fromRGB(40, 30, 5), Font = "BuilderSansBold", TextSize = 14, Parent = tag,
 	})
 	Ui.round(tagText)
 	Ui.pad(tagText, 10, 0)
@@ -2820,7 +2564,7 @@ local function startPreview()
 		local result = nil
 		-- (Not while Lock on is moving you: its circle already shows who you're with)
 		if Store.get("teleport") and Store.get("tpPreview") and not Movement.following then
-			local tapping = Store.get("tpMode") == "Mouse" and UserInputService.PreferredInput == Enum.PreferredInput.Touch
+			local tapping = Store.get("tpMode") == "Mouse" and using("Touch")
 			if not tapping then result = plan() end
 		end
 
@@ -2859,7 +2603,7 @@ function Teleport.start()
 
 	Hub.connect(UserInputService.TouchTapInWorld, function(point, processed)
 		if processed or not Store.get("teleport") or not Store.get("tpTap") then return end
-		if UserInputService.PreferredInput == Enum.PreferredInput.Touch then Teleport.now(point) end
+		if using("Touch") then Teleport.now(point) end
 	end)
 end
 
@@ -2870,18 +2614,9 @@ end
 parts.Lock = function()
 -- Lock on: picks one person, teleports you to them and keeps you with them until you let go.
 -- A thin circle shows who you'd pick, and a bold spinning one shows who you're locked on to.
-local GuiService = game:GetService("GuiService")
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 
-local Hub = use("Hub")
-local Motion = use("Motion")
-local Movement = use("Movement")
-local Store = use("Store")
-local Targets = use("Targets")
-local Teleport = use("Teleport")
-local Theme = use("Theme")
-local Ui = use("Ui")
+local Hub, Motion, Movement, Store, Targets, Teleport = use("Hub", "Motion", "Movement", "Store", "Targets", "Teleport")
+local Theme, Ui = use("Theme", "Ui")
 
 local Lock = {
 	target = nil,
@@ -2990,12 +2725,14 @@ local function follow()
 
 	local theirHumanoid, theirRoot = alive(target)
 	if not theirHumanoid or not theirRoot then
-		if not target.player then
-			say(target.name .. " is gone")
+		local model = if target.player then target.player.Character else target.model
+		local humanoid = model and model:FindFirstChildOfClass("Humanoid")
+		local died = humanoid ~= nil and humanoid.Health <= 0
+		if not target.player or (died and Store.get("lockReset")) then
+			say(target.name .. (if died then " died" else " is gone"))
 			Store.set("lockOn", false, true)
-			return
 		end
-		return -- wait for them to respawn, or to come back into range
+		return -- otherwise, wait for them to respawn or come back into range
 	end
 
 	local _, humanoid, root = Hub.me()
@@ -3019,13 +2756,9 @@ local function follow()
 end
 -------- THE CIRCLES
 
-local function makeCircle(bold)
+function Lock.makeCircle(bold)
 	local holder = Ui.make("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundTransparency = 1,
-		Visible = false,
-		ZIndex = -5,
-		Parent = Hub.gui,
+		AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, Visible = false, ZIndex = -5, Parent = Hub.gui,
 	})
 	local scale = Ui.make("UIScale", { Parent = holder })
 	local function ring(thickness, transparency)
@@ -3049,17 +2782,23 @@ local function makeCircle(bold)
 		Parent = thick,
 	})
 	local tag = Ui.make("TextLabel", {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 1, 8),
-		Size = UDim2.fromOffset(0, 26),
-		AutomaticSize = Enum.AutomaticSize.X,
-		Font = Enum.Font.BuilderSansBold,
-		TextSize = 15,
-		Parent = holder,
+		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 8), Size = UDim2.fromOffset(0, 26),
+		AutomaticSize = "X", Font = "BuilderSansBold", TextSize = 15, Parent = holder,
 	})
 	Ui.round(tag)
 	Ui.pad(tag, 11, 0)
 	return { holder = holder, scale = scale, rings = { thin, thick }, spin = spin, tag = tag }
+end
+
+function Lock.paintCircle(circle, color)
+	for _, ring in circle.rings do
+		ring.Color = color
+	end
+	if not circle.tag then return end
+	circle.tag.BackgroundColor3 = color
+	-- Dark words on light colours, light words on dark ones
+	local bright = color.R * 0.3 + color.G * 0.59 + color.B * 0.11 > 0.62
+	circle.tag.TextColor3 = if bright then Color3.fromRGB(30, 22, 8) else Color3.new(1, 1, 1)
 end
 
 -- Puts a circle around someone on the screen
@@ -3087,17 +2826,10 @@ local function place(circle, root)
 end
 
 local function startCircles()
-	local thin, bold = makeCircle(false), makeCircle(true)
+	local thin, bold = Lock.makeCircle(false), Lock.makeCircle(true)
 
 	local function recolor()
-		local color = (COLORS)[Store.get("lockColor")] or Theme.colors.Accent
-		for _, ring in bold.rings do
-			ring.Color = color
-		end
-		bold.tag.BackgroundColor3 = color
-		-- Dark words on light colours, light words on dark ones
-		local bright = color.R * 0.3 + color.G * 0.59 + color.B * 0.11 > 0.62
-		bold.tag.TextColor3 = if bright then Color3.fromRGB(30, 22, 8) else Color3.new(1, 1, 1)
+		Lock.paintCircle(bold, (COLORS)[Store.get("lockColor")] or Theme.colors.Accent)
 	end
 	for _, id in { "lockColor", "accent", "hue" } do
 		Store.on(id, recolor)
@@ -3189,12 +2921,8 @@ end
 -------- ======== WATCH
 parts.Watch = function()
 -- Spectating: points your camera at someone else and follows them through respawns.
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 
-local Hub = use("Hub")
-local Store = use("Store")
-local Targets = use("Targets")
+local Hub, Store, Targets = use("Hub", "Store", "Targets")
 
 local Watch = {
 	target = nil,
@@ -3297,18 +3025,226 @@ end
 return Watch
 end
 
+-------- ======== AIMBOT
+parts.Aimbot = function()
+-- Aimbot: turns your camera until whoever is closest to your mouse is right under it.
+
+local Hub, Lock, Motion, Store, Targets, Theme = use("Hub", "Lock", "Motion", "Store", "Targets", "Theme")
+local Ui, Watch = use("Ui", "Watch")
+
+local Aimbot = {}
+
+local STEP_NAME = "ClaudeHubAimbot"
+local KEEP = 1.4 -- how far past the circle someone can get before it lets go of them
+local PARTS = { Head = { "Head" }, Body = { "HumanoidRootPart" }, Near = { "Head", "HumanoidRootPart" } }
+
+local target = nil -- { player, model, name, waiting }
+local steered = nil -- which way we turned the camera last frame
+
+-------- WHO TO AIM AT
+-- True while you're holding the button that makes it aim
+local function wanted()
+	local when, input = Store.get("aimWhen"), UserInputService.PreferredInput
+	if when == "Always" or input == Enum.PreferredInput.Touch then return true end
+	if input == Enum.PreferredInput.Gamepad then
+		return UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, if when == "Hold" then Enum.KeyCode.ButtonL2 else Enum.KeyCode.ButtonR2)
+	end
+	return UserInputService:IsMouseButtonPressed(if when == "Hold" then Enum.UserInputType.MouseButton2 else Enum.UserInputType.MouseButton1)
+end
+
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+rayParams.RespectCanCollide = true
+
+-- True when there's no wall between you and a spot on them
+local function canHit(spot, model)
+	local character, humanoid, root = Hub.me()
+	if not Store.get("aimWalls") or not root then return true end
+	local ignore = { Hub.world, model, character }
+	-- The car you're sitting in isn't a wall
+	local car = humanoid and humanoid.SeatPart and humanoid.SeatPart:FindFirstAncestorOfClass("Model")
+	if car then table.insert(ignore, car) end
+	rayParams.FilterDescendantsInstances = ignore
+	local from = root.Position + Vector3.yAxis * 1.5
+	return workspace:Raycast(from, spot - from, rayParams) == nil
+end
+
+-- The spot on someone to aim at. nil if they're dead, further than `reach` pixels from your mouse, or behind a wall
+local function spotOn(model, mouse, reach)
+	local _, root = Targets.alive(model)
+	if not root then return nil end
+	local camera = workspace.CurrentCamera
+	-- Someone between the camera and your character can't be lined up by turning
+	local nearest = (camera.CFrame.Position - camera.Focus.Position).Magnitude * 1.1
+	local best = nil
+	for _, name in PARTS[Store.get("aimPart")] do
+		local part = model:FindFirstChild(name) or root
+		local spot = part.Position + root.AssemblyLinearVelocity * Store.get("aimLead") / 1000
+		local point = camera:WorldToViewportPoint(spot)
+		local gap = (Vector2.new(point.X, point.Y) - mouse).Magnitude
+		if point.Z > nearest and gap < reach then
+			best, reach = spot, gap
+		end
+	end
+	if not best or not canHit(best, model) then return nil end
+	return best, reach
+end
+
+-- Whoever is closest to your mouse and inside the circle
+local function find(mouse, reach)
+	local best, bestSpot = nil, nil
+	Targets.each(Store.get("aimNpcs"), function(player, model)
+		local spot, gap = spotOn(model, mouse, reach)
+		if not spot then return end
+		best, bestSpot, reach = { player = player, model = model, name = if player then player.DisplayName else model.Name }, spot, gap
+	end)
+	return best, bestSpot
+end
+
+-- Keeps the target you have, or finds a new one. Returns the spot to aim at
+local function choose(mouse, reach)
+	if target then
+		local player = target.player
+		if player then target.model = player.Character end
+		local spot = spotOn(target.model, mouse, reach * KEEP)
+		if spot then
+			target.waiting = false
+			return spot
+		end
+		-- With "Reset when they die" off, it waits for them to come back instead of picking someone else
+		if player and player.Parent and not Store.get("aimReset") then
+			if not Targets.alive(target.model) then target.waiting = true end
+			if target.waiting then return nil end
+		end
+	end
+	local spot
+	target, spot = find(mouse, reach)
+	return spot
+end
+
+-------- TURNING THE CAMERA
+-- What the camera turns around: your character, or itself if the game is moving it some other way
+local function pivotOf(camera)
+	local place, center = camera.CFrame, camera.Focus.Position
+	local away = center - place.Position
+	if away.Magnitude < 0.01 or away.Unit:Dot(place.LookVector) < 0.99 then return place.Position, 0 end
+	return center, away.Magnitude
+end
+
+local function face(camera, look)
+	local center, distance = pivotOf(camera)
+	camera.CFrame = CFrame.lookAlong(center - look * distance, look)
+end
+
+-- Turns the camera so `spot` moves to where your mouse is
+local function turnTo(camera, spot, mouse, dt)
+	local _, distance = pivotOf(camera)
+	local aim, to = camera:ViewportPointToRay(mouse.X, mouse.Y).Direction, spot - camera.CFrame.Position
+	local axis, angle = aim:Cross(to), aim:Angle(to)
+	steered = camera.CFrame.LookVector
+	if axis.Magnitude < 1e-5 then return end
+	-- In third person the camera swings sideways as it turns, so it has to turn a bit further
+	angle /= 1 - math.min(distance / to.Magnitude, 0.75)
+	local smooth = Store.get("aimSmooth") / 100
+	local share = if smooth == 0 then 1 else 1 - math.exp(-dt * (2 + 58 * (1 - smooth) ^ 2))
+	steered = (CFrame.fromAxisAngle(axis.Unit, angle * share) * steered).Unit
+	face(camera, steered)
+end
+
+-------- WHAT YOU SEE
+local ring, marker, line
+
+local function hide()
+	target, steered = nil, nil
+	ring.holder.Visible, marker.holder.Visible, line.Visible = false, false, false
+end
+
+local function draw(camera, spot, mouse, reach, dt)
+	local mode = Store.get("aimColor")
+	local color = if mode == "Rainbow"
+		then Color3.fromHSV(os.clock() * 0.25 % 1, 0.7, 1)
+		elseif mode == "Red" then Color3.fromRGB(255, 72, 72)
+		else Theme.colors.Accent
+	local offset = GuiService:GetGuiInset() + Hub.gui.AbsolutePosition
+	local from = mouse - offset
+
+	ring.holder.Visible = Store.get("aimRing")
+	ring.holder.Position, ring.holder.Size = UDim2.fromOffset(from.X, from.Y), UDim2.fromOffset(reach * 2, reach * 2)
+	Lock.paintCircle(ring, color)
+	ring.rings[1].Transparency = if spot then 0.1 else 0.55
+
+	local humanoid = target and Targets.alive(target.model)
+	marker.holder.Visible, line.Visible = false, false
+	if not spot or not humanoid then return end
+	local point = camera:WorldToViewportPoint(spot)
+	local at = Vector2.new(point.X, point.Y) - offset
+	marker.holder.Visible, marker.holder.Position = true, UDim2.fromOffset(at.X, at.Y)
+	marker.tag.Text = `{target.name}  |  {math.ceil(humanoid.Health)} HP`
+	Lock.paintCircle(marker, color)
+	if not Motion.reduced() then marker.spin.Rotation = (marker.spin.Rotation + dt * 240) % 360 end
+
+	local gap = at - from
+	line.Visible = Store.get("aimLine")
+	line.BackgroundColor3 = color
+	line.Position, line.Size = UDim2.fromOffset(from.X + gap.X / 2, from.Y + gap.Y / 2), UDim2.fromOffset(gap.Magnitude, 2)
+	line.Rotation = math.deg(math.atan2(gap.Y, gap.X))
+end
+
+local function step(dt)
+	local camera, mouse = workspace.CurrentCamera, Targets.aimPoint()
+	-- Free cam and Watch have the camera to themselves, and the menu needs your mouse
+	if Store.get("freecam") or Watch.target or Hub.covers(mouse) then
+		hide()
+		return
+	end
+	local reach = camera.ViewportSize.Y * Store.get("aimCircle") / 100
+	local spot = nil
+	if wanted() then
+		-- Car cameras (and ones the game moves) go back every frame, so carry on from where we left it
+		local subject = camera.CameraSubject
+		if steered and (camera.CameraType == Enum.CameraType.Scriptable or (subject and subject:IsA("VehicleSeat"))) then face(camera, steered) end
+		steered = nil
+		local before = target
+		spot = choose(mouse, reach)
+		if target and target ~= before then
+			marker.scale.Scale = 2.2
+			Motion.to(marker.scale, "open", { Scale = 1 })
+		end
+		if spot then turnTo(camera, spot, mouse, dt) end
+	else
+		target, steered = nil, nil
+	end
+	draw(camera, spot, mouse, reach, dt)
+end
+
+-------- STARTING UP
+function Aimbot.start()
+	ring, marker = Lock.makeCircle(false), Lock.makeCircle(true)
+	marker.holder.Size = UDim2.fromOffset(44, 44)
+	line = Ui.make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 0.25, Visible = false, ZIndex = -6, Parent = Hub.gui })
+
+	local function update()
+		local on = Store.get("aimbot")
+		Targets.needNpcs("aimbot", on and Store.get("aimNpcs"))
+		RunService:UnbindFromRenderStep(STEP_NAME)
+		hide()
+		-- Just after the game has moved the camera
+		if on then RunService:BindToRenderStep(STEP_NAME, Enum.RenderPriority.Camera.Value + 1, step) end
+	end
+	Store.on("aimbot", update)
+	Store.on("aimNpcs", update)
+	Hub.clean(function() RunService:UnbindFromRenderStep(STEP_NAME) end)
+end
+
+return Aimbot
+end
+
 -------- ======== FREE CAM
 parts.Freecam = function()
 -- Free cam: flies the camera around on its own while your character stays where it is.
 local ContextActionService = game:GetService("ContextActionService")
-local GuiService = game:GetService("GuiService")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 
-local Hub = use("Hub")
-local Movement = use("Movement")
-local Store = use("Store")
-local Watch = use("Watch")
+local Hub, Movement, Store, Watch = use("Hub", "Movement", "Store", "Watch")
 
 local GameSettings = UserSettings():GetService("UserGameSettings")
 
@@ -3416,7 +3352,7 @@ local function turning(dt)
 	end
 
 	-- (While a controller is moving around the menu, its sticks belong to the menu)
-	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad and not GuiService.SelectedObject then
+	if using("Gamepad") and not GuiService.SelectedObject then
 		for _, input in UserInputService:GetGamepadState(Enum.UserInputType.Gamepad1) do
 			if input.KeyCode ~= K.Thumbstick2 then continue end
 			local push = Vector2.new(input.Position.X, -input.Position.Y)
@@ -3449,7 +3385,7 @@ local function takeControls()
 	local _, humanoid = Hub.me()
 	push, jumping = Vector3.zero, false
 	if not humanoid then return end
-	if UserInputService.PreferredInput ~= Enum.PreferredInput.KeyboardAndMouse then
+	if not using("KeyboardAndMouse") then
 		push, jumping = humanoid.MoveDirection, humanoid.Jump
 	end
 	Hub.player:Move(Vector3.zero)
@@ -3592,19 +3528,9 @@ end
 parts.Overlay = function()
 -- Everything on screen outside the menu: pop-ups, the status bar, the watching bar,
 -- the FPS counter, and the up/down buttons for flying on a phone.
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 
-local Hub = use("Hub")
-local Motion = use("Motion")
-local Movement = use("Movement")
-local Settings = use("Settings")
-local Store = use("Store")
-local Teleport = use("Teleport")
-local Theme = use("Theme")
-local Ui = use("Ui")
-local Watch = use("Watch")
-local Lock = use("Lock")
+local Hub, Motion, Movement, Settings, Store, Teleport = use("Hub", "Motion", "Movement", "Settings", "Store", "Teleport")
+local Theme, Ui, Watch, Lock = use("Theme", "Ui", "Watch", "Lock")
 
 local Overlay = {}
 
@@ -3636,10 +3562,7 @@ function Overlay.toast(text, icon, key)
 	if #toasts >= MAX_TOASTS then dismiss(toasts[1]) end
 
 	local face = Ui.make("Frame", {
-		Size = UDim2.fromOffset(0, 40),
-		AutomaticSize = Enum.AutomaticSize.X,
-		Paint = { BackgroundColor3 = "Card" },
-		Parent = toastHolder,
+		Size = UDim2.fromOffset(0, 40), AutomaticSize = "X", Paint = { BackgroundColor3 = "Card" }, Parent = toastHolder,
 	})
 	Theme.corner(face, 1)
 	Ui.stroke(face, "AccentLine", 0.3)
@@ -3647,7 +3570,7 @@ function Overlay.toast(text, icon, key)
 	Ui.across(face, 9)
 	Ui.pad(face, 14, 0)
 	Ui.icon(face, icon or "info", 18, "Accent")
-	local label = Ui.text(face, "label", text, { Size = UDim2.new(), AutomaticSize = Enum.AutomaticSize.XY, TextWrapped = false })
+	local label = Ui.text(face, "label", text, { Size = UDim2.new(), AutomaticSize = "XY", TextWrapped = false })
 	local scale = Ui.make("UIScale", { Scale = 0.6, Parent = face })
 	Motion.to(scale, "enter", { Scale = 1 })
 
@@ -3663,14 +3586,10 @@ end
 
 local function startToasts()
 	toastHolder = Ui.make("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 8),
-		Size = UDim2.fromOffset(320, 0),
-		BackgroundTransparency = 1,
-		ZIndex = 50,
-		Parent = Hub.gui,
+		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8), Size = UDim2.fromOffset(320, 0),
+		BackgroundTransparency = 1, ZIndex = 50, Parent = Hub.gui,
 	})
-	Ui.list(toastHolder, 6, { HorizontalAlignment = Enum.HorizontalAlignment.Center })
+	Ui.list(toastHolder, 6, { HorizontalAlignment = "Center" })
 	-- On an upright phone, pop-ups go under the FPS counter instead of over it
 	local function place()
 		local under = Hub.gui.AbsoluteSize.X < 560 and Store.get("fpsCounter")
@@ -3695,43 +3614,32 @@ end
 -------- STATUS BAR
 local function startChips()
 	local holder = Ui.make("Frame", {
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -8),
-		Size = UDim2.new(),
-		AutomaticSize = Enum.AutomaticSize.XY,
-		BackgroundTransparency = 1,
-		Parent = Hub.gui,
+		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8), Size = UDim2.new(), AutomaticSize = "XY",
+		BackgroundTransparency = 1, Parent = Hub.gui,
 	})
-	Ui.across(holder, 6, { HorizontalAlignment = Enum.HorizontalAlignment.Center })
+	Ui.across(holder, 6, { HorizontalAlignment = "Center" })
 	Store.follow("chips", function(on) holder.Visible = on end)
 
 	for _, quick in Settings.quick do
 		local size = if Ui.touch then 44 else 30
 		local chip = Ui.make("TextButton", {
-			Text = "",
-			AutoButtonColor = false,
-			Size = UDim2.fromOffset(if Ui.touch then size else 0, size),
-			AutomaticSize = if Ui.touch then Enum.AutomaticSize.None else Enum.AutomaticSize.X,
-			Selectable = false,
+			Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(if Ui.touch then size else 0, size),
+			AutomaticSize = if Ui.touch then Enum.AutomaticSize.None else Enum.AutomaticSize.X, Selectable = false,
 			Parent = holder,
 		})
 		Ui.round(chip)
 		local stroke = Ui.stroke(chip, "Line", 0.3)
 		local face = Ui.make("Frame", {
-			Size = UDim2.fromScale(if Ui.touch then 1 else 0, 1),
-			BackgroundTransparency = 1,
-			Parent = chip,
+			Size = UDim2.fromScale(if Ui.touch then 1 else 0, 1), BackgroundTransparency = 1, Parent = chip,
 			AutomaticSize = if Ui.touch then Enum.AutomaticSize.None else Enum.AutomaticSize.X,
 		})
-		Ui.across(face, 6, { HorizontalAlignment = Enum.HorizontalAlignment.Center })
+		Ui.across(face, 6, { HorizontalAlignment = "Center" })
 		if not Ui.touch then Ui.pad(face, 11, 0) end
 		local icon = Ui.icon(face, quick.icon, if Ui.touch then 20 else 15, "Muted")
 		-- Phones only have room for the icon
 		local label = not Ui.touch
 			and Ui.text(face, "small", quick.name, {
-				Size = UDim2.new(),
-				AutomaticSize = Enum.AutomaticSize.XY,
-				TextWrapped = false,
+				Size = UDim2.new(), AutomaticSize = "XY", TextWrapped = false,
 			})
 
 		local function show()
@@ -3772,12 +3680,8 @@ end
 -------- WATCHING BAR
 local function startWatchBar()
 	local bar = Ui.make("Frame", {
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, if Ui.touch then -60 else -48),
-		Size = UDim2.fromOffset(0, Ui.tap + 14),
-		AutomaticSize = Enum.AutomaticSize.X,
-		Visible = false,
-		Paint = { BackgroundColor3 = "Card" },
+		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, if Ui.touch then -60 else -48),
+		Size = UDim2.fromOffset(0, Ui.tap + 14), AutomaticSize = "X", Visible = false, Paint = { BackgroundColor3 = "Card" },
 		Parent = Hub.gui,
 	})
 	Theme.corner(bar, 1.3)
@@ -3790,13 +3694,12 @@ local function startWatchBar()
 	Ui.button(bar, { icon = "chevron-left", onClick = function() Watch.step(-1) end })
 	local picture = Ui.avatar(bar, 1, Ui.tap)
 	local words = Ui.make("Frame", { Size = UDim2.new(0, 130, 1, 0), BackgroundTransparency = 1, Parent = bar })
-	Ui.list(words, 0, { VerticalAlignment = Enum.VerticalAlignment.Center })
+	Ui.list(words, 0, { VerticalAlignment = "Center" })
 	Ui.line(words, "small", "Watching", UDim2.new(1, 0, 0, 16))
 	local name = Ui.line(words, "title", "", UDim2.new(1, 0, 0, 18))
 	Ui.button(bar, { icon = "chevron-right", onClick = function() Watch.step(1) end })
 	Ui.button(bar, {
-		text = "Teleport",
-		size = UDim2.fromOffset(84, Ui.tap),
+		text = "Teleport", size = UDim2.fromOffset(84, Ui.tap),
 		onClick = function()
 			local target = Watch.target
 			Watch.stop()
@@ -3836,20 +3739,15 @@ Overlay.fps, Overlay.ping = 0, 0
 
 local function startFps()
 	local pill = Ui.make("Frame", {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -10, 0, 8),
-		Size = UDim2.fromOffset(0, 30),
-		AutomaticSize = Enum.AutomaticSize.X,
-		BackgroundTransparency = 0.15,
-		Paint = { BackgroundColor3 = "Window" },
-		Parent = Hub.gui,
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 8), Size = UDim2.fromOffset(0, 30), AutomaticSize = "X",
+		BackgroundTransparency = 0.15, Paint = { BackgroundColor3 = "Window" }, Parent = Hub.gui,
 	})
 	Ui.round(pill)
 	Ui.stroke(pill, "Line", 0.3)
 	Ui.across(pill, 8)
 	Ui.pad(pill, 12, 0)
-	local fps = Ui.text(pill, "label", "", { Size = UDim2.new(), AutomaticSize = Enum.AutomaticSize.XY, TextWrapped = false })
-	local ping = Ui.text(pill, "small", "", { Size = UDim2.new(), AutomaticSize = Enum.AutomaticSize.XY, TextWrapped = false })
+	local fps = Ui.text(pill, "label", "", { Size = UDim2.new(), AutomaticSize = "XY", TextWrapped = false })
+	local ping = Ui.text(pill, "small", "", { Size = UDim2.new(), AutomaticSize = "XY", TextWrapped = false })
 	Store.follow("fpsCounter", function(on) pill.Visible = on end)
 
 	local frames, since = 0, 0
@@ -3870,30 +3768,20 @@ end
 -------- FLY BUTTONS FOR PHONES
 local function startFlyButtons()
 	local holder = Ui.make("Frame", {
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -18, 0.42, 0),
-		Size = UDim2.fromOffset(60, 130),
-		BackgroundTransparency = 1,
-		Visible = false,
-		Parent = Hub.gui,
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -18, 0.42, 0), Size = UDim2.fromOffset(60, 130),
+		BackgroundTransparency = 1, Visible = false, Parent = Hub.gui,
 	})
 	Ui.list(holder, 10)
 
 	local function button(turn, hold)
 		local hit = Ui.make("TextButton", {
-			Text = "",
-			AutoButtonColor = false,
-			Size = UDim2.fromOffset(60, 60),
-			BackgroundTransparency = 0.25,
-			Paint = { BackgroundColor3 = "Window" },
-			Parent = holder,
+			Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(60, 60), BackgroundTransparency = 0.25,
+			Paint = { BackgroundColor3 = "Window" }, Parent = holder,
 		})
 		Ui.round(hit)
 		local stroke = Ui.stroke(hit, "Line")
 		Ui.icon(hit, "chevrons-up", 28, "Text", {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Rotation = turn,
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Rotation = turn,
 		})
 		local function set(on)
 			hold(on)
@@ -3914,7 +3802,7 @@ local function startFlyButtons()
 	local function show()
 		local free = Store.get("freecam") -- always needs both buttons
 		up.Visible, down.Visible = free or Store.get("flyUp"), free or Store.get("flyDown")
-		holder.Visible = (free or Store.get("fly")) and UserInputService.PreferredInput == Enum.PreferredInput.Touch
+		holder.Visible = (free or Store.get("fly")) and using("Touch")
 		if not holder.Visible then
 			Movement.upHeld, Movement.downHeld = false, false
 		end
@@ -3939,20 +3827,9 @@ end
 -------- ======== WINDOW
 parts.Window = function()
 -- The menu window: title bar, tabs, search, dragging, and opening, hiding and minimizing.
-local GuiService = game:GetService("GuiService")
-local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 
-local Hub = use("Hub")
-local Icons = use("Icons")
-local Input = use("Input")
-local Motion = use("Motion")
-local Settings = use("Settings")
-local Store = use("Store")
-local Theme = use("Theme")
-local Ui = use("Ui")
-local Watch = use("Watch")
+local Hub, Icons, Input, Motion, Settings, Store = use("Hub", "Icons", "Input", "Motion", "Settings", "Store")
+local Theme, Ui, Watch = use("Theme", "Ui", "Watch")
 
 local Window = {
 	rows = {}, -- page -> setting -> its row, so search can point at it
@@ -3961,7 +3838,7 @@ local Window = {
 local WIDTH, HEIGHT = 680, 530
 local MIN_WIDTH, MIN_HEIGHT = 340, 250 -- smaller than this and everything shrinks instead
 local TITLE_HEIGHT, SIDE_WIDTH = 52, 58
-local TAB = if Ui.touch then 44 else 40
+local TAB = if Ui.touch then 44 else 37
 local MARGIN = 8
 local LOGO_SIZE = 54
 local CENTER = Vector2.new(0.5, 0.5)
@@ -4136,7 +4013,7 @@ end
 
 function Window.hide()
 	-- Phones have no key to bring it back, so they keep the logo
-	if UserInputService.PreferredInput == Enum.PreferredInput.Touch then
+	if using("Touch") then
 		setMode("small")
 		return
 	end
@@ -4149,17 +4026,9 @@ end
 local function getPage(name)
 	if pages[name] then return pages[name] end
 	local page = make("ScrollingFrame", {
-		Name = name,
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		Visible = false,
-		CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollingDirection = Enum.ScrollingDirection.Y,
-		ScrollBarThickness = 4,
-		Paint = { ScrollBarImageColor3 = "Line" },
-		Selectable = false,
-		Parent = content,
+		Name = name, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = "Y", ScrollingDirection = "Y", ScrollBarThickness = 4, Paint = { ScrollBarImageColor3 = "Line" },
+		Selectable = false, Parent = content,
 	})
 	Ui.list(page, 14)
 	Ui.pad(page, 16, 14)
@@ -4233,12 +4102,8 @@ function Window.every(seconds, page, run) table.insert(jobs, { page = page, ever
 local function buildTitleBar()
 	local bar = make("Frame", { Size = UDim2.new(1, 0, 0, TITLE_HEIGHT), BackgroundTransparency = 1, Active = true, ZIndex = 3, Parent = frame })
 	make("Frame", {
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, 1),
-		BackgroundTransparency = 0.4,
-		Paint = { BackgroundColor3 = "Line" },
-		Parent = bar,
+		AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 1),
+		BackgroundTransparency = 0.4, Paint = { BackgroundColor3 = "Line" }, Parent = bar,
 	})
 	local from = Vector2.zero
 	draggable(bar, function() from = Vector2.new(frame.Position.X.Offset, frame.Position.Y.Offset) end, function(offset)
@@ -4250,29 +4115,18 @@ local function buildTitleBar()
 	titleArea = left
 	Ui.across(left, 10)
 	make("ImageLabel", {
-		Size = UDim2.fromOffset(30, 30),
-		BackgroundTransparency = 1,
-		ScaleType = Enum.ScaleType.Fit,
-		Image = `rbxthumb://type=Asset&id={Hub.config.Logo}&w=150&h=150`,
-		Parent = left,
+		Size = UDim2.fromOffset(30, 30), BackgroundTransparency = 1, ScaleType = "Fit",
+		Image = `rbxthumb://type=Asset&id={Hub.config.Logo}&w=150&h=150`, Parent = left,
 	})
 	Ui.text(left, "title", Hub.config.Title, {
-		Font = Enum.Font.BuilderSansExtraBold,
-		TextSize = 19,
-		Size = UDim2.new(),
-		AutomaticSize = Enum.AutomaticSize.XY,
-		TextWrapped = false,
+		Font = "BuilderSansExtraBold", TextSize = 19, Size = UDim2.new(), AutomaticSize = "XY", TextWrapped = false,
 	})
-	subtitle = Ui.text(left, "body", "", { Size = UDim2.new(), AutomaticSize = Enum.AutomaticSize.XY, TextWrapped = false })
+	subtitle = Ui.text(left, "body", "", { Size = UDim2.new(), AutomaticSize = "XY", TextWrapped = false })
 	Watch.onChange(function(target) subtitle.Text = if target then "Watching " .. target.DisplayName else current end)
 
 	local right = make("Frame", {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -8, 0, 0),
-		Size = UDim2.fromScale(0, 1),
-		AutomaticSize = Enum.AutomaticSize.X,
-		BackgroundTransparency = 1,
-		Parent = bar,
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 0), Size = UDim2.fromScale(0, 1), AutomaticSize = "X",
+		BackgroundTransparency = 1, Parent = bar,
 	})
 	Ui.across(right, 4)
 	searchBox = Ui.field(right, "Search", UDim2.fromOffset(178, Ui.boxHeight))
@@ -4289,18 +4143,13 @@ end
 
 local function buildTooltip()
 	local tip = make("Frame", {
-		AnchorPoint = Vector2.new(0, 0.5),
-		Size = UDim2.fromOffset(0, 30),
-		AutomaticSize = Enum.AutomaticSize.X,
-		Visible = false,
-		ZIndex = 40,
-		Paint = { BackgroundColor3 = "Field" },
-		Parent = Hub.gui,
+		AnchorPoint = Vector2.new(0, 0.5), Size = UDim2.fromOffset(0, 30), AutomaticSize = "X", Visible = false, ZIndex = 40,
+		Paint = { BackgroundColor3 = "Field" }, Parent = Hub.gui,
 	})
 	Theme.corner(tip, 0.7)
 	Ui.stroke(tip, "Line")
 	Ui.pad(tip, 11, 0)
-	local label = Ui.text(tip, "label", "", { Size = UDim2.fromScale(0, 1), AutomaticSize = Enum.AutomaticSize.X, TextWrapped = false })
+	local label = Ui.text(tip, "label", "", { Size = UDim2.fromScale(0, 1), AutomaticSize = "X", TextWrapped = false })
 	return function(button, text)
 		tip.Visible = button ~= nil
 		if not button then return end
@@ -4313,28 +4162,16 @@ end
 
 local function buildTabs()
 	local side = make("Frame", {
-		Position = UDim2.fromOffset(0, TITLE_HEIGHT),
-		Size = UDim2.new(0, SIDE_WIDTH, 1, -TITLE_HEIGHT),
-		BackgroundTransparency = 1,
-		ZIndex = 2,
-		Parent = frame,
+		Position = UDim2.fromOffset(0, TITLE_HEIGHT), Size = UDim2.new(0, SIDE_WIDTH, 1, -TITLE_HEIGHT),
+		BackgroundTransparency = 1, ZIndex = 2, Parent = frame,
 	})
 	make("Frame", {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.new(0, 1, 1, 0),
-		BackgroundTransparency = 0.4,
-		Paint = { BackgroundColor3 = "Line" },
-		Parent = side,
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(0, 1, 1, 0),
+		BackgroundTransparency = 0.4, Paint = { BackgroundColor3 = "Line" }, Parent = side,
 	})
 	sidebar = make("ScrollingFrame", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		ScrollBarThickness = 0,
-		Selectable = false,
-		ScrollingDirection = Enum.ScrollingDirection.Y,
-		CanvasSize = UDim2.fromOffset(0, 8 + #Settings.pages * (TAB + 2)),
-		Parent = side,
+		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ScrollBarThickness = 0, Selectable = false,
+		ScrollingDirection = "Y", CanvasSize = UDim2.fromOffset(0, 8 + #Settings.pages * (TAB + 2)), Parent = side,
 	})
 	marker = make("Frame", { Size = UDim2.fromOffset(3, 20), Paint = { BackgroundColor3 = "Accent" }, Parent = sidebar })
 	Ui.round(marker)
@@ -4343,23 +4180,16 @@ local function buildTabs()
 	for index, page in Settings.pages do
 		local y = 6 + (index - 1) * (TAB + 2)
 		local button = make("TextButton", {
-			Text = "",
-			AutoButtonColor = false,
-			BackgroundTransparency = 1,
-			Position = UDim2.fromOffset((SIDE_WIDTH - TAB) / 2, y),
-			Size = UDim2.fromOffset(TAB, TAB),
-			Paint = { BackgroundColor3 = "Field" },
-			Parent = sidebar,
+			Text = "", AutoButtonColor = false, BackgroundTransparency = 1,
+			Position = UDim2.fromOffset((SIDE_WIDTH - TAB) / 2, y), Size = UDim2.fromOffset(TAB, TAB),
+			Paint = { BackgroundColor3 = "Field" }, Parent = sidebar,
 		})
 		Theme.corner(button, 0.9)
 		local face = make(
 			"Frame",
 			{
-				AnchorPoint = CENTER,
-				Position = UDim2.fromScale(0.5, 0.5),
-				Size = UDim2.fromScale(1, 1),
-				BackgroundTransparency = 1,
-				Parent = button,
+				AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1),
+				BackgroundTransparency = 1, Parent = button,
 			}
 		)
 		local icon = Ui.icon(face, page.icon, 21, "Muted", { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5) })
@@ -4378,34 +4208,21 @@ end
 
 local function buildLogo()
 	logo = make("TextButton", {
-		Text = "",
-		AnchorPoint = CENTER,
-		Size = UDim2.fromOffset(LOGO_SIZE, LOGO_SIZE),
-		BackgroundTransparency = 1,
-		AutoButtonColor = false,
-		Visible = false,
-		ZIndex = 30,
-		Parent = Hub.gui,
+		Text = "", AnchorPoint = CENTER, Size = UDim2.fromOffset(LOGO_SIZE, LOGO_SIZE), BackgroundTransparency = 1,
+		AutoButtonColor = false, Visible = false, ZIndex = 30, Parent = Hub.gui,
 	})
 	-- The logo has its own rounded shape, so the glow sits on a matching plate under it
 	local plate = make("Frame", {
-		AnchorPoint = CENTER,
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(0.86, 0.86),
-		Paint = { BackgroundColor3 = "Window" },
-		Parent = logo,
+		AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.86, 0.86),
+		Paint = { BackgroundColor3 = "Window" }, Parent = logo,
 	})
 	make("UICorner", { CornerRadius = UDim.new(0.26, 0), Parent = plate })
 	Ui.shadow(plate, Color3.new(0, 0, 0), 16, 0.45, 5)
 	local light = Ui.shadow(plate, "Accent", 22, 0.75, 0)
 	light.ZIndex = -2
 	make("ImageLabel", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		ScaleType = Enum.ScaleType.Fit,
-		ZIndex = 2,
-		Image = `rbxthumb://type=Asset&id={Hub.config.Logo}&w=150&h=150`,
-		Parent = logo,
+		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ScaleType = "Fit", ZIndex = 2,
+		Image = `rbxthumb://type=Asset&id={Hub.config.Logo}&w=150&h=150`, Parent = logo,
 	})
 	glowing = TweenService:Create(light, TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Transparency = 0.2 })
 	Hub.clean(glowing)
@@ -4432,11 +4249,7 @@ local function buildBackground()
 	-- loads for image IDs, so it takes over if it can
 	local function picture()
 		local label = make("ImageLabel", {
-			Size = UDim2.fromScale(1, 1),
-			BackgroundTransparency = 1,
-			ScaleType = Enum.ScaleType.Crop,
-			ZIndex = 0,
-			Visible = false,
+			Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ScaleType = "Crop", ZIndex = 0, Visible = false,
 			Parent = frame,
 		})
 		Theme.corner(label, 1.4)
@@ -4470,7 +4283,7 @@ end
 
 local function buildBorder()
 	local border =
-		make("UIStroke", { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = 1.5, Color = Color3.new(1, 1, 1), Parent = frame })
+		make("UIStroke", { ApplyStrokeMode = "Border", Thickness = 1.5, Color = Color3.new(1, 1, 1), Parent = frame })
 	local gradient = make("UIGradient", { Parent = border })
 	local turning = TweenService:Create(gradient, TweenInfo.new(7, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Rotation = 360 })
 	Hub.clean(turning)
@@ -4508,10 +4321,7 @@ local function everything()
 				if item.id and item.name and not listed[item.id] then
 					listed[item.id] = true
 					table.insert(list, {
-						name = item.name,
-						page = page.name,
-						icon = page.icon,
-						id = item.id,
+						name = item.name, page = page.name, icon = page.icon, id = item.id,
 						words = string.lower(`{item.name} {item.about} {section.name or ""}`),
 					})
 				end
@@ -4520,10 +4330,7 @@ local function everything()
 	end
 	for _, action in Settings.actions do
 		table.insert(list, {
-			name = "Key: " .. action.name,
-			page = "Keys",
-			icon = "keyboard",
-			id = "key:" .. action.id,
+			name = "Key: " .. action.name, page = "Keys", icon = "keyboard", id = "key:" .. action.id,
 			words = string.lower("key button bind " .. action.name),
 		})
 	end
@@ -4534,14 +4341,8 @@ local function buildSearch()
 	local MAX = 6
 	local list = everything()
 	local panel = make("Frame", {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -10, 0, TITLE_HEIGHT + 4),
-		Size = UDim2.fromOffset(300, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		Visible = false,
-		ZIndex = 20,
-		Paint = { BackgroundColor3 = "Card" },
-		Parent = frame,
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, TITLE_HEIGHT + 4), Size = UDim2.fromOffset(300, 0),
+		AutomaticSize = "Y", Visible = false, ZIndex = 20, Paint = { BackgroundColor3 = "Card" }, Parent = frame,
 	})
 	Theme.corner(panel, 1)
 	Ui.stroke(panel, "AccentLine", 0.2)
@@ -4560,19 +4361,15 @@ local function buildSearch()
 	end
 	for index = 1, MAX do
 		local button = make("TextButton", {
-			Text = "",
-			AutoButtonColor = false,
-			BackgroundTransparency = 1,
-			Size = UDim2.new(1, 0, 0, if Ui.touch then 44 else 38),
-			Paint = { BackgroundColor3 = "Field" },
-			Parent = panel,
+			Text = "", AutoButtonColor = false, BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, if Ui.touch then 44 else 38), Paint = { BackgroundColor3 = "Field" }, Parent = panel,
 		})
 		Theme.corner(button, 0.7)
 		Ui.across(button, 10)
 		Ui.pad(button, 9, 0)
 		local icon = Ui.icon(button, "home", 17, "Muted")
 		local name = Ui.line(button, "label", "", UDim2.new(1, -120, 1, 0))
-		local where = Ui.line(button, "small", "", UDim2.new(0, 83, 1, 0), { TextXAlignment = Enum.TextXAlignment.Right })
+		local where = Ui.line(button, "small", "", UDim2.new(0, 83, 1, 0), { TextXAlignment = "Right" })
 		Ui.onHover(button, function(on) button.BackgroundTransparency = if on then 0 else 1 end)
 		button.Activated:Connect(function() pick(index) end)
 		buttons[index] = { button = button, icon = icon, name = name, where = where }
@@ -4581,7 +4378,7 @@ local function buildSearch()
 		panel,
 		"body",
 		"Nothing matches that",
-		{ Size = UDim2.new(1, 0, 0, 36), AutomaticSize = Enum.AutomaticSize.None, TextXAlignment = Enum.TextXAlignment.Center }
+		{ Size = UDim2.new(1, 0, 0, 36), AutomaticSize = "None", TextXAlignment = "Center" }
 	)
 
 	local function search()
@@ -4627,14 +4424,8 @@ function Window.start(builder)
 	buildPage = builder
 
 	frame = make("Frame", {
-		Name = "Window",
-		AnchorPoint = CENTER,
-		Size = UDim2.fromOffset(WIDTH, HEIGHT),
-		Visible = false,
-		Active = true,
-		ZIndex = 10,
-		Paint = { BackgroundColor3 = "Window" },
-		Parent = Hub.gui,
+		Name = "Window", AnchorPoint = CENTER, Size = UDim2.fromOffset(WIDTH, HEIGHT), Visible = false, Active = true,
+		ZIndex = 10, Paint = { BackgroundColor3 = "Window" }, Parent = Hub.gui,
 	})
 	Theme.corner(frame, 1.4)
 	Theme.seeThrough(frame)
@@ -4646,19 +4437,12 @@ function Window.start(builder)
 	make("TextButton", { Text = "", Size = UDim2.new(), BackgroundTransparency = 1, Modal = not Ui.touch, Selectable = false, Parent = frame })
 
 	content = make("Frame", {
-		Position = UDim2.fromOffset(SIDE_WIDTH, TITLE_HEIGHT),
-		Size = UDim2.new(1, -SIDE_WIDTH, 1, -TITLE_HEIGHT),
-		BackgroundTransparency = 1,
-		ClipsDescendants = true,
-		Parent = frame,
+		Position = UDim2.fromOffset(SIDE_WIDTH, TITLE_HEIGHT), Size = UDim2.new(1, -SIDE_WIDTH, 1, -TITLE_HEIGHT),
+		BackgroundTransparency = 1, ClipsDescendants = true, Parent = frame,
 	})
 	cover = make("Frame", {
-		Position = content.Position,
-		Size = UDim2.new(1, -SIDE_WIDTH - 2, 1, -TITLE_HEIGHT - 8),
-		BackgroundTransparency = 1,
-		ZIndex = 2,
-		Paint = { BackgroundColor3 = "Window" },
-		Parent = frame,
+		Position = content.Position, Size = UDim2.new(1, -SIDE_WIDTH - 2, 1, -TITLE_HEIGHT - 8), BackgroundTransparency = 1,
+		ZIndex = 2, Paint = { BackgroundColor3 = "Window" }, Parent = frame,
 	})
 	-- Controllers stay inside the menu until it's closed
 	frame.SelectionGroup = true
@@ -4690,7 +4474,7 @@ function Window.start(builder)
 
 	-- Controller: B closes the menu, LB and RB change tabs
 	Hub.connect(UserInputService.InputBegan, function(input)
-		if mode ~= "open" or UserInputService.PreferredInput ~= Enum.PreferredInput.Gamepad then return end
+		if mode ~= "open" or not using("Gamepad") then return end
 		local step = if input.KeyCode == Enum.KeyCode.ButtonL1 then -1 elseif input.KeyCode == Enum.KeyCode.ButtonR1 then 1 else 0
 		if input.KeyCode == Enum.KeyCode.ButtonB then
 			Window.hide()
@@ -4744,12 +4528,7 @@ end
 -------- ======== ROWS
 parts.Rows = function()
 -- Draws one row for each setting in the Settings list and keeps it in step with the setting's value.
-local Hub = use("Hub")
-local Input = use("Input")
-local Settings = use("Settings")
-local Store = use("Store")
-local Theme = use("Theme")
-local Ui = use("Ui")
+local Hub, Input, Settings, Store, Theme, Ui = use("Hub", "Input", "Settings", "Store", "Theme", "Ui")
 local Window = use("Window")
 
 local Rows = {}
@@ -4759,7 +4538,7 @@ local make = Ui.make
 -------- PIECES
 -- Name and description on the left, with room for a control on the right
 function Rows.heading(parent, name, about)
-	local top = make("Frame", { Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = parent })
+	local top = Ui.stack(parent)
 	Ui.across(top, 12)
 	Ui.words(top, name, about)
 	return top
@@ -4795,8 +4574,7 @@ function Rows.keyButton(parent, action, small)
 	end
 
 	button = Ui.button(parent, {
-		text = "",
-		size = UDim2.fromOffset(if small then 78 else 124, Ui.tap),
+		text = "", size = UDim2.fromOffset(if small then 78 else 124, Ui.tap),
 		onClick = function()
 			-- Clicking it again while it's waiting means "never mind"
 			if waiting or os.clock() - clickedAwayAt < 0.4 then
@@ -4863,7 +4641,7 @@ function build.slider(card, item)
 	local row = Ui.row(card)
 	Ui.list(row.body, 6)
 	local top = Rows.heading(row.body, item.name, item.about)
-	local box = Ui.field(top, "", UDim2.fromOffset(112, Ui.boxHeight), { TextXAlignment = Enum.TextXAlignment.Center })
+	local box = Ui.field(top, "", UDim2.fromOffset(112, Ui.boxHeight), { TextXAlignment = "Center" })
 	local function change(value)
 		Store.set(id, value, true)
 		if item.picks then Store.set(item.picks[1], item.picks[2], true) end
@@ -4908,8 +4686,7 @@ function build.swatches(card, item)
 	local row = Ui.row(card)
 	Ui.list(row.body, 10)
 	Rows.heading(row.body, item.name, item.about)
-	local strip =
-		make("Frame", { Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = row.body })
+	local strip = Ui.stack(row.body)
 	Ui.across(strip, 8, { Wraps = true })
 
 	local size = if Ui.touch then 44 else 34
@@ -4920,11 +4697,8 @@ function build.swatches(card, item)
 			{ Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, Parent = strip }
 		)
 		local face = make("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.new(1, -8, 1, -8),
-			BackgroundColor3 = Theme.accent(name),
-			Parent = button,
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, -8, 1, -8),
+			BackgroundColor3 = Theme.accent(name), Parent = button,
 		})
 		Ui.round(face)
 		local ring = Ui.stroke(face, "White")
@@ -4963,8 +4737,7 @@ function build.image(card, item)
 	end
 	Ui.button(tools, { text = "Use", style = "main", size = UDim2.fromOffset(64, Ui.tap), onClick = use })
 	Ui.button(tools, {
-		text = "Remove",
-		size = UDim2.fromOffset(84, Ui.tap),
+		text = "Remove", size = UDim2.fromOffset(84, Ui.tap),
 		onClick = function()
 			box.Text = ""
 			Store.set(id, "", true)
@@ -4993,21 +4766,10 @@ end
 parts.Pages = function()
 -- Fills in each page. Most of it comes straight from the Settings list; the special blocks are here.
 local MarketplaceService = game:GetService("MarketplaceService")
-local Players = game:GetService("Players")
 local Stats = game:GetService("Stats")
 
-local Boost = use("Boost")
-local Hub = use("Hub")
-local Lock = use("Lock")
-local Overlay = use("Overlay")
-local Rows = use("Rows")
-local Settings = use("Settings")
-local Store = use("Store")
-local Targets = use("Targets")
-local Teleport = use("Teleport")
-local Theme = use("Theme")
-local Ui = use("Ui")
-local Watch = use("Watch")
+local Boost, Hub, Lock, Overlay, Rows, Settings = use("Boost", "Hub", "Lock", "Overlay", "Rows", "Settings")
+local Store, Targets, Teleport, Theme, Ui, Watch = use("Store", "Targets", "Teleport", "Theme", "Ui", "Watch")
 local Window = use("Window")
 
 local Pages = {}
@@ -5023,10 +4785,10 @@ local BLUE, RED = Color3.fromRGB(92, 104, 255), Color3.fromRGB(240, 84, 92)
 local function tinted(parent, title, about, tint, x, y)
 	local card = Ui.card(parent)
 	Ui.glow(card, tint, x, y, 1.5, 1)
-	local body = make("Frame", { Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = card })
+	local body = Ui.stack(card)
 	Ui.pad(body, 13, 12)
 	Ui.list(body, 9)
-	local words = make("Frame", { Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = body })
+	local words = Ui.stack(body)
 	Ui.list(words, 0)
 	Ui.text(words, "title", title, { TextSize = 18 })
 	Ui.text(words, "small", about)
@@ -5035,14 +4797,11 @@ end
 
 -- Rows of equal boxes
 local function grid(parent, height, columns)
-	local holder =
-		make("Frame", { Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = parent })
+	local holder = Ui.stack(parent)
 	-- Offsets are whole pixels, so round up or the last box in each row won't fit
 	local shrink = math.ceil(7 * (columns - 1) / columns)
 	make("UIGridLayout", {
-		CellPadding = UDim2.fromOffset(7, 7),
-		CellSize = UDim2.new(1 / columns, -shrink, 0, height),
-		SortOrder = Enum.SortOrder.LayoutOrder,
+		CellPadding = UDim2.fromOffset(7, 7), CellSize = UDim2.new(1 / columns, -shrink, 0, height), SortOrder = "LayoutOrder",
 		Parent = holder,
 	})
 	return holder
@@ -5053,7 +4812,7 @@ local function fact(parent, name, value)
 	local tile = make("Frame", { BackgroundTransparency = 0.35, Paint = { BackgroundColor3 = "Field" }, Parent = parent })
 	Theme.corner(tile, 0.7)
 	Ui.pad(tile, 10, 0)
-	Ui.list(tile, 0, { VerticalAlignment = Enum.VerticalAlignment.Center })
+	Ui.list(tile, 0, { VerticalAlignment = "Center" })
 	Ui.line(tile, "label", name, UDim2.new(1, 0, 0, 17))
 	return Ui.line(tile, "small", value or "...", UDim2.new(1, 0, 0, 16))
 end
@@ -5061,11 +4820,8 @@ end
 local function quickButton(parent, quick)
 	local button = make("TextButton", { Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Parent = parent })
 	local face = make("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(1, 1),
-		Paint = { BackgroundColor3 = "Field" },
-		Parent = button,
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1),
+		Paint = { BackgroundColor3 = "Field" }, Parent = button,
 	})
 	Theme.corner(face, 0.7)
 	local stroke = Ui.stroke(face, "Line", 0.4)
@@ -5073,7 +4829,7 @@ local function quickButton(parent, quick)
 	Ui.pad(face, 11, 0)
 	local icon = Ui.icon(face, quick.icon, 18, "Muted")
 	local words = make("Frame", { Size = UDim2.new(1, -27, 1, 0), BackgroundTransparency = 1, Parent = face })
-	Ui.list(words, 0, { VerticalAlignment = Enum.VerticalAlignment.Center })
+	Ui.list(words, 0, { VerticalAlignment = "Center" })
 	Ui.line(words, "label", quick.name, UDim2.new(1, 0, 0, 16))
 	local state = Ui.line(words, "small", "", UDim2.new(1, 0, 0, 15))
 
@@ -5156,7 +4912,7 @@ function custom.home(_, page)
 	Ui.glow(hello, "Accent", 0.5, -0.5, 1.6, 1)
 	local words = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = hello })
 	Ui.pad(words, 16, 0)
-	Ui.list(words, 1, { VerticalAlignment = Enum.VerticalAlignment.Center })
+	Ui.list(words, 1, { VerticalAlignment = "Center" })
 	local greeting = Ui.line(words, "huge", "", UDim2.new(1, 0, 0, 26))
 	Window.onWidth(function(width)
 		local narrow = width < 400
@@ -5170,11 +4926,11 @@ function custom.home(_, page)
 	end)
 
 	-- Two columns, or one on a narrow screen
-	local body = make("Frame", { Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = page })
-	Ui.list(body, 10, { FillDirection = Enum.FillDirection.Horizontal, Wraps = true })
+	local body = Ui.stack(page)
+	Ui.list(body, 10, { FillDirection = "Horizontal", Wraps = true })
 	local columns = {}
 	for index = 1, 2 do
-		local column = make("Frame", { AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = body })
+		local column = make("Frame", { AutomaticSize = "Y", BackgroundTransparency = 1, Parent = body })
 		Ui.list(column, 10)
 		columns[index] = column
 	end
@@ -5239,8 +4995,7 @@ function custom.spots(card)
 		Ui.words(row.body, spot.name, string.format("%d, %d, %d", spot.x, spot.y, spot.z))
 		Ui.button(row.body, { text = "Go", style = "main", size = UDim2.fromOffset(56, Ui.tap), onClick = function() Teleport.toSpot(spot) end })
 		Ui.button(row.body, {
-			icon = "trash",
-			style = "danger",
+			icon = "trash", style = "danger",
 			onClick = function()
 				Store.removeSpot(spot)
 				list()
@@ -5289,15 +5044,13 @@ function custom.players(_, page)
 	-- How teleporting works, tucked away until it's wanted
 	local options = make(
 		"Frame",
-		{ Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = false, Parent = page }
+		{ Size = UDim2.fromScale(1, 0), AutomaticSize = "Y", BackgroundTransparency = 1, Visible = false, Parent = page }
 	)
 	Ui.list(options, 0)
 	local optionsCard = Ui.section(options, nil)
 	local optionsButton
 	optionsButton = Ui.button(tools, {
-		text = "Options",
-		icon = "settings",
-		size = UDim2.fromOffset(106, Ui.tap),
+		text = "Options", icon = "settings", size = UDim2.fromOffset(106, Ui.tap),
 		onClick = function()
 			options.Visible = not options.Visible
 			optionsButton.style(if options.Visible then "main" else "normal")
@@ -5318,14 +5071,13 @@ function custom.players(_, page)
 	Rows.add(optionsCard, Settings.byId.landSide, "Players")
 	Rows.add(optionsCard, Settings.byId.landGap, "Players")
 
-	local holder =
-		make("Frame", { Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = page })
+	local holder = Ui.stack(page)
 	Ui.list(holder, 8)
 	local empty = Ui.card(holder, { LayoutOrder = 1e6 })
 	Ui.pad(empty, 20, 26)
-	Ui.list(empty, 8, { HorizontalAlignment = Enum.HorizontalAlignment.Center })
+	Ui.list(empty, 8, { HorizontalAlignment = "Center" })
 	Ui.icon(empty, "users", 30, "Muted")
-	local emptyText = Ui.text(empty, "body", "", { TextXAlignment = Enum.TextXAlignment.Center })
+	local emptyText = Ui.text(empty, "body", "", { TextXAlignment = "Center" })
 
 	-- An upright phone only has room for small buttons
 	local narrow = false
@@ -5349,7 +5101,7 @@ function custom.players(_, page)
 
 		local words = make("Frame", { Size = UDim2.fromScale(0, 1), BackgroundTransparency = 1, Parent = body })
 		make("UIFlexItem", { FlexMode = Enum.UIFlexMode.Fill, Parent = words })
-		Ui.list(words, 3, { VerticalAlignment = Enum.VerticalAlignment.Center })
+		Ui.list(words, 3, { VerticalAlignment = "Center" })
 		Ui.line(words, "title", other.DisplayName, UDim2.new(1, 0, 0, 18))
 		local status = Ui.line(words, "small", "", UDim2.new(1, 0, 0, 15))
 		local bar = make("Frame", { Size = UDim2.new(1, -20, 0, 4), Paint = { BackgroundColor3 = "Field" }, Parent = words })
@@ -5358,8 +5110,7 @@ function custom.players(_, page)
 		Ui.round(fill)
 
 		Ui.button(body, {
-			text = if narrow then "Go" else "Teleport",
-			style = "main",
+			text = if narrow then "Go" else "Teleport", style = "main",
 			size = UDim2.fromOffset(if narrow then Ui.tap else 88, Ui.tap),
 			onClick = function()
 				Watch.stop()
@@ -5367,10 +5118,8 @@ function custom.players(_, page)
 			end,
 		})
 		local watch = Ui.button(body, {
-			text = if narrow then nil else "Watch",
-			icon = if narrow then "eye" else nil,
-			size = UDim2.fromOffset(if narrow then Ui.tap else 74, Ui.tap),
-			onClick = function() Watch.start(other) end,
+			text = if narrow then nil else "Watch", icon = if narrow then "eye" else nil,
+			size = UDim2.fromOffset(if narrow then Ui.tap else 74, Ui.tap), onClick = function() Watch.start(other) end,
 		})
 		local lock = Ui.button(body, { icon = "crosshair", onClick = function() Lock.player(other) end })
 		local locked = Lock.target
@@ -5381,14 +5130,7 @@ function custom.players(_, page)
 			if Teleport.hovered == other then Teleport.hovered = nil end
 		end)
 		entries[other] = {
-			card = card,
-			status = status,
-			fill = fill,
-			bar = bar,
-			tag = tag,
-			watch = watch,
-			lock = lock,
-			distance = math.huge,
+			card = card, status = status, fill = fill, bar = bar, tag = tag, watch = watch, lock = lock, distance = math.huge,
 			health = math.huge,
 		}
 	end
@@ -5483,9 +5225,9 @@ end
 -------- PERFORMANCE
 function custom.stats(card)
 	local BARS = 48
-	local shell = make("Frame", { Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = card })
+	local shell = Ui.stack(card)
 	Ui.glow(shell, "Accent", 0, 0.5, 1.4, 1)
-	local body = make("Frame", { Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = shell })
+	local body = Ui.stack(shell)
 	Ui.pad(body, 13, 13)
 	Ui.list(body, 11)
 	local facts = grid(body, 46, 3)
@@ -5495,11 +5237,8 @@ function custom.stats(card)
 	local bars = {}
 	for index = 1, BARS do
 		local bar = make("Frame", {
-			AnchorPoint = Vector2.new(0, 1),
-			Position = UDim2.fromScale((index - 1) / BARS, 1),
-			Size = UDim2.new(1 / BARS, -2, 0, 2),
-			Paint = { BackgroundColor3 = "Accent" },
-			Parent = graph,
+			AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale((index - 1) / BARS, 1),
+			Size = UDim2.new(1 / BARS, -2, 0, 2), Paint = { BackgroundColor3 = "Accent" }, Parent = graph,
 		})
 		make("UICorner", { CornerRadius = UDim.new(0, 2), Parent = bar })
 		bars[index] = bar
@@ -5546,9 +5285,7 @@ function custom.keys(card)
 	Ui.across(foot.body, 12)
 	Ui.words(foot.body, "Start over", "Backspace clears a key while you're picking one")
 	Ui.button(foot.body, {
-		text = "Reset keys",
-		icon = "reset",
-		size = UDim2.fromOffset(124, Ui.tap),
+		text = "Reset keys", icon = "reset", size = UDim2.fromOffset(124, Ui.tap),
 		onClick = function()
 			Store.reset(function(id) return string.sub(id, 1, 4) == "key:" or string.sub(id, 1, 4) == "pad:" end)
 			Hub.toast("Keys are back to normal", "keyboard")
@@ -5567,8 +5304,7 @@ function custom.setup(card)
 	local tools = make("Frame", { Size = UDim2.new(1, 0, 0, Ui.tap), BackgroundTransparency = 1, Parent = code.body })
 	local box = Rows.boxAndButtons(tools, "Paste a code here")
 	Ui.button(tools, {
-		text = "Get mine",
-		size = UDim2.fromOffset(92, Ui.tap),
+		text = "Get mine", size = UDim2.fromOffset(92, Ui.tap),
 		onClick = function()
 			box.Text = Store.exportCode()
 			box:CaptureFocus()
@@ -5578,9 +5314,7 @@ function custom.setup(card)
 		end,
 	})
 	Ui.button(tools, {
-		text = "Use code",
-		style = "main",
-		size = UDim2.fromOffset(92, Ui.tap),
+		text = "Use code", style = "main", size = UDim2.fromOffset(92, Ui.tap),
 		onClick = function()
 			local worked = Store.importCode(box.Text)
 			Hub.toast(if worked then "Your setup is loaded" else "That isn't a setup code", if worked then "check" else "warning")
@@ -5626,8 +5360,7 @@ function Pages.build(name, page)
 	for _, info in Settings.pages do
 		if info.name ~= name then continue end
 		if info.about ~= "" then
-			local head =
-				make("Frame", { Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = page })
+			local head = Ui.stack(page)
 			Ui.list(head, 1)
 			Ui.text(head, "huge", info.name)
 			Ui.text(head, "body", info.about)
@@ -5655,10 +5388,9 @@ return Pages
 end
 
 -------- ======== STARTING IT ALL UP
-local Players = game:GetService("Players")
 
 local player = Players.LocalPlayer
-if not player or not game:GetService("RunService"):IsRunning() then
+if not player or not RunService:IsRunning() then
 	warn("[Claude Hub] Press Play first, then run this again in the Client view (not Server).")
 	return
 end
@@ -5688,10 +5420,7 @@ gui.DisplayOrder = 10000
 gui.Parent = playerGui
 
 -------- STARTING UP
-local Hub = use("Hub")
-local Settings = use("Settings")
-local Store = use("Store")
-local Theme = use("Theme")
+local Hub, Settings, Store, Theme = use("Hub", "Settings", "Store", "Theme")
 
 Hub.gui = gui
 Hub.config = Config
@@ -5709,17 +5438,8 @@ if Config.Background ~= 0 then Settings.byId.image.default = string.format("%.0f
 Store.start(Config.Setup)
 Theme.start()
 
-local Boost = use("Boost")
-local Esp = use("Esp")
-local Freecam = use("Freecam")
-local Input = use("Input")
-local Lock = use("Lock")
-local Movement = use("Movement")
-local Overlay = use("Overlay")
-local Pages = use("Pages")
-local Targets = use("Targets")
-local Teleport = use("Teleport")
-local Watch = use("Watch")
+local Aimbot, Boost, Esp, Freecam, Input, Lock = use("Aimbot", "Boost", "Esp", "Freecam", "Input", "Lock")
+local Movement, Overlay, Pages, Targets, Teleport, Watch = use("Movement", "Overlay", "Pages", "Targets", "Teleport", "Watch")
 local Window = use("Window")
 
 -- If one part breaks in some unusual game, the rest should still work
@@ -5734,6 +5454,7 @@ start("Lock on", Lock.start)
 start("ESP", Esp.start)
 start("Watching", Watch.setup)
 start("Free cam", Freecam.start)
+start("Aimbot", Aimbot.start)
 start("Performance", Boost.start)
 start("Menu", function() Window.start(Pages.build) end)
 start("Keys", Input.start)
@@ -5745,6 +5466,7 @@ Input.bind("tpMode", function() Store.next("tpMode") end)
 Input.bind("tpBack", Teleport.back)
 Input.bind("tpPage", function() Window.openPage("Teleport") end)
 Input.bind("lock", function() Store.toggle("lockOn") end)
+Input.bind("aimbot", function() Store.toggle("aimbot") end)
 Input.bind("fly", function() Store.toggle("fly") end)
 Input.bind("flyMode", function() Store.next("flyMode") end)
 Input.bind("freecam", function() Store.toggle("freecam") end)
