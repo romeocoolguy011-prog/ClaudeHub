@@ -337,7 +337,7 @@ Settings.pages = {
 			slider("borderSize", 2, 0, 8, 1, "px", "Border thickness", "0 hides it"),
 		} },
 		{ name = "On screen", items = {
-			choice("chips", "Full", "Labels at the bottom", "What's on and off. Tap one to switch it", { { "Full", "Full" }, { "Icons", "Just icons" }, { "Off", "Hidden" } }),
+			choice("chips", if using("Touch") then "Full" else "On", "Labels at the bottom", "Click one to turn it off, or right-click to close just the label. The x or the M key hides them all", { { "On", "What's on" }, { "Full", "Everything" }, { "Icons", "Just icons" }, { "Off", "Hidden" } }),
 			toggle("toasts", true, "Pop-ups", "Says what changed when you press a key"),
 		} },
 		{ name = "Your setup", items = { { kind = "custom", build = "setup" } } },
@@ -382,6 +382,7 @@ Settings.actions = {
 	{ id = "watchPrevious", name = "Watch the previous player", key = "LeftBracket" },
 	{ id = "watchNext", name = "Watch the next player", key = "RightBracket" },
 	{ id = "watchStop", name = "Stop watching", key = "N" },
+	{ id = "chips", name = "Hide or show the labels at the bottom", key = "M" },
 	{ id = "remove", name = "Remove the hub until you rejoin", key = "PageUp" },
 }
 
@@ -3350,15 +3351,32 @@ local function startToasts()
 	end)
 end
 
+-- Hides the labels at the bottom, or brings them back the way they were
+local shownAs = nil
+function Overlay.toggleChips()
+	local mode = Store.get("chips")
+	if mode ~= "Off" then shownAs = mode end
+	Store.set("chips", if mode == "Off" then shownAs or Settings.byId.chips.default else "Off", true)
+	local key = Input.keyFor("chips")
+	if mode ~= "Off" then Hub.toast(if key == "" or Ui.touch then "Labels hidden. Get them back in Settings" else `Labels hidden. Press {Input.label(key)} to get them back`, "eye") end
+end
+
 local function startChips()
 	local holder = make("Frame", {
 		AnchorPoint = v2(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8), Size = UDim2.new(), AutomaticSize = "XY", Parent = Hub.gui,
 	})
 	Ui.across(holder, 6, { HorizontalAlignment = "Center" })
-	Store.follow("chips", function(mode) holder.Visible = mode ~= "Off" end)
+	local size = if Ui.touch then 44 else 30
+	local chips, close = {}, nil
+	-- The x goes away when there's nothing left to close
+	local function update()
+		local any = false
+		for _, chip in chips do any = any or chip.Visible end
+		holder.Visible = Store.get("chips") ~= "Off"
+		if close then close.hit.Visible = any end
+	end
 
 	for _, quick in Settings.quick do
-		local size = if Ui.touch then 44 else 30
 		local chip = make("TextButton", {
 			Text = "", AutoButtonColor = false, Size = px(if Ui.touch then size else 0, size),
 			AutomaticSize = if Ui.touch then Enum.AutomaticSize.None else Enum.AutomaticSize.X, Selectable = false, Parent = holder,
@@ -3376,16 +3394,19 @@ local function startChips()
 		local label = not Ui.touch
 			and Ui.text(face, "small", quick.name, { Size = UDim2.new(), AutomaticSize = "XY", TextWrapped = false })
 
-		if label then Store.follow("chips", function(mode) label.Visible = mode == "Full" end) end
+		table.insert(chips, chip)
+		local closed = false -- right-clicked. It comes back when you switch that thing again
 
 		local function show()
-			local on = Store.get(quick.id)
-			chip.Visible = on or quick.always == true
+			local on, mode = Store.get(quick.id), Store.get("chips")
+			chip.Visible = not closed and (on or (quick.always == true and mode ~= "On"))
+			update()
 			chip.BackgroundTransparency = if on then 0.05 else 0.35
 			Theme.paint(chip, { BackgroundColor3 = if on then "AccentSoft" else "Window" }, "hover")
 			Theme.paint(stroke, { Color = if on then "AccentLine" else "Line" }, "hover")
 			Theme.paint(icon, { ImageColor3 = if on then "Text" else "Muted" }, "hover")
 			if label then
+				label.Visible = mode ~= "Icons"
 				label.Text = if not on
 					then quick.name .. " off"
 					elseif quick.id == "teleport" then "Teleport: " .. Store.describe("tpMode")
@@ -3396,8 +3417,13 @@ local function startChips()
 				Theme.paint(label, { TextColor3 = if on then "Text" else "Muted" }, "hover")
 			end
 		end
-		show()
-		Store.on(quick.id, show)
+		local function reopen()
+			closed = false
+			show()
+		end
+		reopen()
+		Store.on(quick.id, reopen)
+		Store.on("chips", reopen)
 		for _, extra in
 			if quick.id == "teleport"
 				then { "tpMode" }
@@ -3408,7 +3434,15 @@ local function startChips()
 		if quick.id == "lockOn" then Lock.onChange(show) end
 		Ui.squish(chip, face, 0.9)
 		chip.Activated:Connect(function() Store.toggle(quick.id) end)
+		chip.MouseButton2Click:Connect(function()
+			closed = true
+			show()
+		end)
 	end
+
+	close = Ui.button(holder, { icon = "x", size = px(size, size), onClick = Overlay.toggleChips })
+	close.hit.Selectable = false
+	update()
 end
 
 local function startWatchBar()
@@ -5214,4 +5248,5 @@ Input.bind("teamCheck", function() Store.toggle("teamCheck") end)
 Input.bind("watchPrevious", function() Watch.step(-1) end)
 Input.bind("watchNext", function() Watch.step(1) end)
 Input.bind("watchStop", Watch.stop)
+Input.bind("chips", Overlay.toggleChips)
 Input.bind("remove", Hub.remove)
