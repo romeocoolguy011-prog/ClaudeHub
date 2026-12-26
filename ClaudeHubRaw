@@ -2,7 +2,8 @@
 -- LocalScript: put in StarterPlayer > StarterPlayerScripts
 -- H = show / hide hub | - button = minimize | drag by the title bar | PageUp / PageDown = remove hub
 -- Teleport: X = teleport (tap on phones, Y on controller) | B = change mode | P = teleport tab
--- Players tab: hover a name to see who it is, tap it to teleport behind them
+-- Players tab: search, sort, TP or View (spectate) a player, choose where you land
+-- Spectate: [ and ] = previous / next player | N = stop
 -- Players (look at) mode: the box shows who you'll teleport to, based on where you look
 -- Team check: K, or the button in the Teleport or ESP tab
 -- ESP: L or the ESP tab (NPCs are orange; turn them on in that tab)
@@ -23,6 +24,9 @@ local KEYS = {
 	destroyAlt = Enum.KeyCode.PageDown,
 	esp = Enum.KeyCode.L,
 	team = Enum.KeyCode.K,
+	viewPrevious = Enum.KeyCode.LeftBracket,
+	viewNext = Enum.KeyCode.RightBracket,
+	viewStop = Enum.KeyCode.N,
 	teleport = Enum.KeyCode.X,
 	teleportPad = Enum.KeyCode.ButtonY,
 	mode = Enum.KeyCode.B,
@@ -48,7 +52,16 @@ local mode = "Mouse" -- "Mouse", "Forward", "Nearest" or "Any"
 local studs = 40
 local stopAtWalls = true
 local MAX_STUDS = 500
-local BEHIND_STUDS = 3
+-- Where you land next to a player (Players tab and "Players (look at)" mode)
+local landSide = "Behind" -- "Behind", "Front" or "Above"
+local landStuds = 3
+local MIN_LAND, MAX_LAND = 1, 50
+local NEXT_SIDE = { Behind = "Front", Front = "Above", Above = "Behind" }
+local SIDE_OFFSETS = { Behind = Vector3.zAxis, Front = -Vector3.zAxis, Above = Vector3.yAxis }
+-- Player list order
+local sortBy = "Name" -- "Name", "Distance" or "Health"
+local NEXT_SORT = { Name = "Distance", Distance = "Health", Health = "Name" }
+local LIST_UPDATE_SECONDS = 0.5
 local ANGLE_WEIGHT = 4 -- 0 = distance only, higher = favors who you're looking at
 local STICKINESS = 0.85 -- lower = holds the current target longer (1 = off)
 local OUTLINE_COLOR = Color3.fromRGB(255, 220, 60)
@@ -188,8 +201,8 @@ local function movableCharacter()
 	return character, humanoid, root
 end
 
-local function behind(target, from)
-	return (target.CFrame * CFrame.new(0, 0, BEHIND_STUDS)).Position - from
+local function landOffset(target, from)
+	return target.CFrame:PointToWorldSpace(SIDE_OFFSETS[landSide] * landStuds) - from
 end
 
 local function plan(screenPosition)
@@ -218,7 +231,7 @@ local function plan(screenPosition)
 	elseif mode == "Nearest" or mode == "Any" then
 		target = nearestRoot(root.Position, mode == "Any")
 		if not target then return end
-		offset = behind(target, root.Position)
+		offset = landOffset(target, root.Position)
 	else
 		offset = root.CFrame.LookVector * studs
 	end
@@ -267,7 +280,7 @@ local function teleportToPlayer(other)
 	local target = otherCharacter and otherCharacter:FindFirstChild("HumanoidRootPart")
 	if not target then return end
 
-	move(character, root, behind(target, root.Position), target)
+	move(character, root, landOffset(target, root.Position), target)
 	flashedPlayer, flashUntil = other, os.clock() + FLASH_SECONDS
 end
 
@@ -675,7 +688,7 @@ local function create(class, parent, x, y, width, height, text)
 end
 
 -- Window
-local WIDTH, TITLE_HEIGHT, FULL_HEIGHT = 300, 34, 256
+local WIDTH, TITLE_HEIGHT, FULL_HEIGHT = 300, 34, 330
 
 local window = create("Frame", gui, 0, 0, WIDTH, FULL_HEIGHT)
 window.Position = UDim2.new(0, 40, 0.5, -FULL_HEIGHT / 2)
@@ -692,6 +705,7 @@ stroke.Parent = window
 local titleBar = create("TextLabel", window, 0, 0, WIDTH, TITLE_HEIGHT, "  Claude Hub")
 titleBar.TextXAlignment = Enum.TextXAlignment.Left
 titleBar.Active = true
+titleBar.TextTruncate = Enum.TextTruncate.AtEnd
 
 local minimizeButton = create("TextButton", window, WIDTH - 60, 5, 24, 24, "-")
 local closeButton = create("TextButton", window, WIDTH - 30, 5, 24, 24, "X")
@@ -734,9 +748,18 @@ local npcButton = create("TextButton", pages.ESP, 12, 52, 276, 36, "")
 local espTeamButton = create("TextButton", pages.ESP, 12, 96, 276, 36, "")
 
 -- Players page
+local searchBox = create("TextBox", pages.Players, 12, 0, 276, 28, "")
+searchBox.ClearTextOnFocus = false
+searchBox.PlaceholderText = "Search players..."
+local sortButton = create("TextButton", pages.Players, 12, 32, 90, 28, "")
+local sideButton = create("TextButton", pages.Players, 105, 32, 90, 28, "")
+local landBox = create("TextBox", pages.Players, 198, 32, 90, 28, "")
+landBox.ClearTextOnFocus = false
+sortButton.TextSize, sideButton.TextSize, landBox.TextSize = 12, 12, 12
+
 local playerList = Instance.new("ScrollingFrame")
-playerList.Position = UDim2.fromOffset(12, 0)
-playerList.Size = UDim2.fromOffset(276, FULL_HEIGHT - 86)
+playerList.Position = UDim2.fromOffset(12, 64)
+playerList.Size = UDim2.fromOffset(276, 144)
 playerList.BackgroundTransparency = 1
 playerList.BorderSizePixel = 0
 playerList.ScrollBarThickness = 6
@@ -746,37 +769,149 @@ playerList.Parent = pages.Players
 
 local listLayout = Instance.new("UIListLayout")
 listLayout.Padding = UDim.new(0, 4)
-listLayout.SortOrder = Enum.SortOrder.Name
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
 listLayout.Parent = playerList
 
-local playerButtons = {}
+local previousButton = create("TextButton", pages.Players, 12, 214, 44, 30, "<")
+local stopViewButton = create("TextButton", pages.Players, 60, 214, 180, 30, "")
+local nextButton = create("TextButton", pages.Players, 244, 214, 44, 30, ">")
+stopViewButton.TextSize = 12
+stopViewButton.TextTruncate = Enum.TextTruncate.AtEnd
+
+local rows = {} -- in the order shown
+local spectating
+
+-- Spectate
+local function showOwnCharacter()
+	local _, humanoid = getCharacter()
+	if humanoid then workspace.CurrentCamera.CameraSubject = humanoid end
+end
+
+local function stopSpectating()
+	if not spectating then return end
+	spectating = nil
+	showOwnCharacter()
+	refresh()
+end
+
+local function spectate(other)
+	if other == spectating then
+		stopSpectating()
+	elseif not isSkipped(other) then
+		spectating = other
+		refresh()
+	end
+end
+
+-- step is 1 for the next player in the list, -1 for the previous one
+local function cycleSpectate(step)
+	local shown, current = {}, nil
+	for _, row in rows do
+		if row.frame.Visible then
+			table.insert(shown, row.player)
+			if row.player == spectating then current = #shown end
+		end
+	end
+	if #shown == 0 then return end
+	local index = if current then (current - 1 + step) % #shown + 1 elseif step > 0 then 1 else #shown
+	spectating = shown[index]
+	refresh()
+end
+
+local function updateSpectate()
+	if not spectating then return end
+	if spectating.Parent ~= Players or isSkipped(spectating) then
+		stopSpectating()
+		return
+	end
+	-- Checked every frame so the camera follows them after they respawn
+	local character = spectating.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local camera = workspace.CurrentCamera
+	if humanoid and camera.CameraSubject ~= humanoid then
+		camera.CameraSubject = humanoid
+	end
+end
+
+-- List
+local function updateRows()
+	local _, _, myRoot = getCharacter()
+	local search = string.lower(searchBox.Text)
+
+	for _, row in rows do
+		local other = row.player
+		local character = other.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+
+		row.health = humanoid and humanoid.Health or math.huge
+		row.distance = myRoot and root and (root.Position - myRoot.Position).Magnitude or math.huge
+
+		local health = humanoid and math.floor(humanoid.Health + 0.5) .. " HP" or "? HP"
+		local distance = row.distance < math.huge and math.floor(row.distance + 0.5) .. "m" or "?m"
+		row.name.Text = other.DisplayName .. "\n" .. health .. " | " .. distance
+
+		row.frame.Visible = search == ""
+			or string.find(string.lower(other.DisplayName), search, 1, true) ~= nil
+			or string.find(string.lower(other.Name), search, 1, true) ~= nil
+
+		row.view.Text = other == spectating and "Stop" or "View"
+		row.view.BackgroundColor3 = other == spectating and SELECTED_COLOR or BUTTON_COLOR
+	end
+
+	-- Lowest first: closest, or least health
+	table.sort(rows, function(a, b)
+		local first, second = a.health, b.health
+		if sortBy == "Distance" then first, second = a.distance, b.distance end
+		if sortBy == "Name" or first == second then
+			return string.lower(a.player.DisplayName) < string.lower(b.player.DisplayName)
+		end
+		return first < second
+	end)
+	for index, row in rows do
+		row.frame.LayoutOrder = index
+	end
+end
 
 local function rebuildPlayerList()
-	for _, button in playerButtons do
-		button:Destroy()
+	for _, row in rows do
+		row.frame:Destroy()
 	end
-	table.clear(playerButtons)
+	table.clear(rows)
 	hoveredPlayer = nil
 
 	for _, other in Players:GetPlayers() do
 		if other == player or isSkipped(other) then continue end
-		local text = other.DisplayName .. " (@" .. other.Name .. ")"
-		local button = create("TextButton", playerList, 0, 0, 264, 28, text)
-		button.Name = string.lower(other.DisplayName)
-		button.TextSize = 13
-		button.TextTruncate = Enum.TextTruncate.AtEnd
-		if other.Team then button.TextColor3 = other.TeamColor.Color end
-		button.MouseEnter:Connect(function()
+
+		local frame = create("Frame", playerList, 0, 0, 264, 34)
+		local name = create("TextLabel", frame, 6, 0, 156, 34, "")
+		name.BackgroundTransparency = 1
+		name.TextXAlignment = Enum.TextXAlignment.Left
+		name.TextTruncate = Enum.TextTruncate.AtEnd
+		name.TextSize = 12
+		if other.Team then name.TextColor3 = other.TeamColor.Color end
+
+		local tp = create("TextButton", frame, 166, 4, 40, 26, "TP")
+		local view = create("TextButton", frame, 210, 4, 50, 26, "View")
+		tp.TextSize, view.TextSize = 12, 12
+		tp.BackgroundColor3 = SELECTED_COLOR
+
+		frame.MouseEnter:Connect(function()
 			hoveredPlayer = other
 		end)
-		button.MouseLeave:Connect(function()
+		frame.MouseLeave:Connect(function()
 			if hoveredPlayer == other then hoveredPlayer = nil end
 		end)
-		button.Activated:Connect(function()
+		tp.Activated:Connect(function()
+			stopSpectating()
 			teleportToPlayer(other)
 		end)
-		table.insert(playerButtons, button)
+		view.Activated:Connect(function()
+			spectate(other)
+		end)
+		table.insert(rows, { player = other, frame = frame, name = name, view = view })
 	end
+	updateRows()
 end
 
 local function watchPlayer(other)
@@ -793,6 +928,24 @@ end)
 connect(Players.PlayerRemoving, function()
 	task.defer(rebuildPlayerList) -- after the player is gone
 end)
+
+searchBox:GetPropertyChangedSignal("Text"):Connect(updateRows)
+sortButton.Activated:Connect(function()
+	sortBy = NEXT_SORT[sortBy]
+	refresh()
+end)
+sideButton.Activated:Connect(function()
+	landSide = NEXT_SIDE[landSide]
+	refresh()
+end)
+landBox.FocusLost:Connect(function()
+	local number = tonumber(string.match(landBox.Text, "%d*%.?%d+"))
+	if number then landStuds = math.clamp(number, MIN_LAND, MAX_LAND) end
+	refresh()
+end)
+previousButton.Activated:Connect(function() cycleSpectate(-1) end)
+nextButton.Activated:Connect(function() cycleSpectate(1) end)
+stopViewButton.Activated:Connect(stopSpectating)
 
 -- Speed and Fly pages share a layout
 local function stepper(page)
@@ -859,6 +1012,13 @@ function refresh()
 	flyBox.Text = tostring(flySpeed)
 	paint(flyButton, flying, "Fly: " .. onOff(flying))
 	flyModeButton.Text = "Fly mode: " .. flyMode
+
+	sortButton.Text = "Sort: " .. sortBy
+	sideButton.Text = landSide
+	landBox.Text = landStuds .. " studs"
+	stopViewButton.Text = spectating and "Stop watching " .. spectating.DisplayName or "Not spectating"
+	titleBar.Text = spectating and "  Watching " .. spectating.DisplayName or "  Claude Hub"
+	updateRows()
 
 	paint(teleportStatus, teleportOn, "● TP: " .. mode)
 	paint(speedStatus, speedOn, "● Speed " .. runSpeed)
@@ -977,12 +1137,21 @@ connect(UserInputService.InputEnded, function(input)
 end)
 
 ---------------------------------------------------------------- LOOP, INPUT, CLEANUP
-connect(RunService.RenderStepped, function()
+local sinceListUpdate = 0
+connect(RunService.RenderStepped, function(dt)
 	updateSpeed()
+	updateSpectate()
 	updatePreview()
+
+	sinceListUpdate += dt
+	if sinceListUpdate >= LIST_UPDATE_SECONDS and hubOpen and not minimized and currentTab == "Players" then
+		sinceListUpdate = 0
+		updateRows()
+	end
 end)
 
 local function cleanup()
+	stopSpectating()
 	stopFlying()
 	speedOn = false
 	restoreSpeed()
@@ -1012,6 +1181,12 @@ connect(UserInputService.InputBegan, function(input, processed)
 		toggleESP()
 	elseif key == KEYS.team then
 		toggleTeamCheck()
+	elseif key == KEYS.viewPrevious then
+		cycleSpectate(-1)
+	elseif key == KEYS.viewNext then
+		cycleSpectate(1)
+	elseif key == KEYS.viewStop then
+		stopSpectating()
 	elseif key == KEYS.mode then
 		nextMode()
 	elseif key == KEYS.settings then
