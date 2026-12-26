@@ -1,0 +1,1034 @@
+-- Claude Hub
+-- LocalScript: put in StarterPlayer > StarterPlayerScripts
+-- H = show / hide hub | - button = minimize | drag by the title bar | PageUp / PageDown = remove hub
+-- Teleport: X = teleport (tap on phones, Y on controller) | B = change mode | P = teleport tab
+-- Players tab: hover a name to see who it is, tap it to teleport behind them
+-- Players (look at) mode: the box shows who you'll teleport to, based on where you look
+-- Team check: K, or the button in the Teleport or ESP tab
+-- ESP: L or the ESP tab (NPCs are orange; turn them on in that tab)
+-- Speed: set it in the Speed tab
+-- Fly: C = toggle | V = change fly mode
+--   Keys mode:  WASD = move | Space = up | Left Ctrl = down
+--   Look mode:  face the mouse | W = fly where you point (up or down too) | S = back | A / D = sideways
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+
+---------------------------------------------------------------- CONFIG
+local KEYS = {
+	hub = Enum.KeyCode.H,
+	destroy = Enum.KeyCode.PageUp,
+	destroyAlt = Enum.KeyCode.PageDown,
+	esp = Enum.KeyCode.L,
+	team = Enum.KeyCode.K,
+	teleport = Enum.KeyCode.X,
+	teleportPad = Enum.KeyCode.ButtonY,
+	mode = Enum.KeyCode.B,
+	settings = Enum.KeyCode.P,
+	fly = Enum.KeyCode.C,
+	flyMode = Enum.KeyCode.V,
+}
+
+local ON_COLOR = Color3.fromRGB(70, 255, 100)
+local OFF_COLOR = Color3.fromRGB(255, 70, 70)
+local PANEL_COLOR = Color3.fromRGB(20, 20, 24)
+local BUTTON_COLOR = Color3.fromRGB(40, 40, 48)
+local SELECTED_COLOR = Color3.fromRGB(85, 85, 105)
+
+-- Team check: hides teammates from ESP and teleport
+local TEAM_ATTRIBUTE = "TeamCheck"
+if player:GetAttribute(TEAM_ATTRIBUTE) == nil then
+	player:SetAttribute(TEAM_ATTRIBUTE, true)
+end
+
+-- Teleport
+local mode = "Mouse" -- "Mouse", "Forward", "Nearest" or "Any"
+local studs = 40
+local stopAtWalls = true
+local MAX_STUDS = 500
+local BEHIND_STUDS = 3
+local ANGLE_WEIGHT = 4 -- 0 = distance only, higher = favors who you're looking at
+local STICKINESS = 0.85 -- lower = holds the current target longer (1 = off)
+local OUTLINE_COLOR = Color3.fromRGB(255, 220, 60)
+local BLOCK_COLOR = Color3.fromRGB(80, 180, 255)
+local BLOCK_TRANSPARENCY = 0.6
+local BLOCK_SIZE = Vector3.new(4, 5, 2)
+local MODE_NAMES = { Mouse = "Mouse aim", Forward = "Studs in front", Nearest = "Players (look at)", Any = "Players + NPCs" }
+local NEXT_MODE = { Mouse = "Forward", Forward = "Nearest", Nearest = "Any", Any = "Mouse" }
+
+-- ESP
+local FACING_LENGTH = 6
+local USE_TEAM_COLORS = true
+local ALLY_COLOR = Color3.fromRGB(80, 255, 120)
+local ENEMY_COLOR = Color3.fromRGB(255, 70, 70)
+local NEUTRAL_COLOR = Color3.fromRGB(255, 255, 255)
+local NPC_COLOR = Color3.fromRGB(255, 170, 40)
+local espNpcs = false
+
+-- Speed
+local runSpeed = 24
+local MIN_SPEED, MAX_SPEED, SPEED_STEP = 0, 200, 4
+
+-- Fly
+local flyMode = "Keys" -- "Keys" or "Look"
+local flySpeed = 60
+local MIN_FLY, MAX_FLY, FLY_STEP = 10, 300, 10
+
+---------------------------------------------------------------- SETUP
+local CLEANUP_KEY = "__ClaudeHub_Cleanup"
+if type(shared[CLEANUP_KEY]) == "function" then pcall(shared[CLEANUP_KEY]) end
+
+local playerGui = player:WaitForChild("PlayerGui")
+
+local teleportOn, speedOn, flying, espOn = true, false, false, true
+local hubOpen, minimized = true, false
+local currentTab = "Teleport"
+
+local connections = {}
+local function connect(signal, callback)
+	local connection = signal:Connect(callback)
+	table.insert(connections, connection)
+	return connection
+end
+
+local function getCharacter()
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	return character, humanoid, root
+end
+
+local function teamCheckOn()
+	return player:GetAttribute(TEAM_ATTRIBUTE) == true
+end
+
+-- True only when the team check should skip this player
+local function isSkipped(other)
+	return teamCheckOn() and player.Team ~= nil and other.Team == player.Team
+end
+
+local refresh -- defined after the UI
+
+---------------------------------------------------------------- TELEPORT
+local humanoids = {}
+local function track(object)
+	if object:IsA("Humanoid") then humanoids[object] = true end
+end
+connect(workspace.DescendantAdded, track)
+connect(workspace.DescendantRemoving, function(object)
+	humanoids[object] = nil
+end)
+for _, object in workspace:GetDescendants() do
+	track(object)
+end
+
+local lastTarget
+
+local function nearestRoot(from, includeNpcs)
+	local models = {}
+	if includeNpcs then
+		for humanoid in humanoids do
+			table.insert(models, humanoid.Parent)
+		end
+	else
+		for _, other in Players:GetPlayers() do
+			table.insert(models, other.Character)
+		end
+	end
+
+	-- Flat camera direction, still valid when looking straight down
+	local ahead = Vector3.yAxis:Cross(workspace.CurrentCamera.CFrame.RightVector).Unit
+
+	local best, bestScore = nil, math.huge
+	for _, model in models do
+		if model == player.Character then continue end
+		local owner = Players:GetPlayerFromCharacter(model)
+		if owner and isSkipped(owner) then continue end
+
+		local humanoid = model:FindFirstChildOfClass("Humanoid")
+		local root = model:FindFirstChild("HumanoidRootPart")
+		if not humanoid or not root or humanoid.Health <= 0 then continue end
+
+		local offset = root.Position - from
+		local direction = offset * Vector3.new(1, 0, 1)
+		local angle = 0
+		if direction.Magnitude > 0.01 then
+			angle = math.acos(math.clamp(direction.Unit:Dot(ahead), -1, 1))
+		end
+
+		-- Lower score wins: distance, penalized the further off-screen they are
+		local score = offset.Magnitude * (1 + ANGLE_WEIGHT * angle / math.pi)
+		if root == lastTarget then score *= STICKINESS end
+
+		if score < bestScore then
+			best, bestScore = root, score
+		end
+	end
+
+	lastTarget = best
+	return best
+end
+
+-- How high the root sits above the feet
+local function rootHeight(humanoid, root)
+	local height = root.Size.Y / 2 + humanoid.HipHeight
+	if humanoid.RigType == Enum.HumanoidRigType.R6 then
+		height += 2
+	end
+	return height
+end
+
+-- Your character, only if it can be moved right now
+local function movableCharacter()
+	local character, humanoid, root = getCharacter()
+	if not humanoid or not root or humanoid.Health <= 0 then return end
+	if humanoid.SeatPart or root.Anchored then return end
+	return character, humanoid, root
+end
+
+local function behind(target, from)
+	return (target.CFrame * CFrame.new(0, 0, BEHIND_STUDS)).Position - from
+end
+
+local function plan(screenPosition)
+	local character, humanoid, root = movableCharacter()
+	if not character then return end
+
+	local ignore = { character }
+	for _, other in Players:GetPlayers() do
+		if other.Character then
+			table.insert(ignore, other.Character)
+		end
+	end
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignore
+	params.RespectCanCollide = true
+
+	local offset, target
+	if mode == "Mouse" then
+		local mouse = screenPosition or UserInputService:GetMouseLocation()
+		local ray = workspace.CurrentCamera:ViewportPointToRay(mouse.X, mouse.Y)
+		local hit = workspace:Raycast(ray.Origin, ray.Direction * 10000, params)
+		if not hit then return end
+		offset = hit.Position + Vector3.new(0, rootHeight(humanoid, root), 0) - root.Position
+	elseif mode == "Nearest" or mode == "Any" then
+		target = nearestRoot(root.Position, mode == "Any")
+		if not target then return end
+		offset = behind(target, root.Position)
+	else
+		offset = root.CFrame.LookVector * studs
+	end
+
+	if offset.Magnitude < 0.1 then return end
+	if stopAtWalls and mode == "Forward" then
+		local wall = workspace:Blockcast(root.CFrame, Vector3.new(2, 2, 1), offset, params)
+		if wall then
+			offset = offset.Unit * math.max(wall.Distance - 0.5, 0)
+		end
+	end
+
+	return { character = character, humanoid = humanoid, root = root, offset = offset, target = target }
+end
+
+-- Moves you by offset, then turns you toward the target if there is one
+local function move(character, root, offset, target)
+	character:PivotTo(character:GetPivot() + offset)
+	root.AssemblyLinearVelocity = Vector3.zero
+
+	if target then
+		local look = Vector3.new(target.Position.X, root.Position.Y, target.Position.Z)
+		if (look - root.Position).Magnitude > 0.1 then
+			root.CFrame = CFrame.lookAt(root.Position, look)
+		end
+	end
+end
+
+local function teleport(screenPosition)
+	if not teleportOn then return end
+	local result = plan(screenPosition)
+	if not result then return end
+	move(result.character, result.root, result.offset, result.target)
+end
+
+local hoveredPlayer -- name under the mouse in the Players tab
+local flashedPlayer, flashUntil = nil, 0 -- last player you tapped
+local FLASH_SECONDS = 2
+
+local function teleportToPlayer(other)
+	if not teleportOn or isSkipped(other) then return end
+	local character, _, root = movableCharacter()
+	if not character then return end
+
+	local otherCharacter = other.Character
+	local target = otherCharacter and otherCharacter:FindFirstChild("HumanoidRootPart")
+	if not target then return end
+
+	move(character, root, behind(target, root.Position), target)
+	flashedPlayer, flashUntil = other, os.clock() + FLASH_SECONDS
+end
+
+-- Preview: outline on the target, or a block where you'll land
+local outline = Instance.new("SelectionBox")
+outline.Color3 = OUTLINE_COLOR
+outline.LineThickness = 0.08
+outline.Parent = workspace
+
+local block = Instance.new("Part")
+block.Name = "TeleportPreview"
+block.Size = BLOCK_SIZE
+block.Color = BLOCK_COLOR
+block.Material = Enum.Material.Neon
+block.Anchored = true
+block.CanCollide = false
+block.CanQuery = false
+block.CanTouch = false
+block.CastShadow = false
+block.Transparency = 1
+block.Parent = workspace
+
+local function updatePreview()
+	local result = teleportOn and plan()
+	local target = result and result.target
+	-- Box around the whole character, not only the root part
+	outline.Adornee = target and target.Parent
+
+	local listOpen = hubOpen and not minimized and currentTab == "Players"
+	local picked = listOpen and hoveredPlayer
+	if not picked and os.clock() < flashUntil then picked = flashedPlayer end
+	if teleportOn and picked and picked.Character and not isSkipped(picked) then
+		outline.Adornee = picked.Character
+		block.Transparency = 1
+		return
+	end
+
+	local touchAim = mode == "Mouse" and UserInputService:GetLastInputType() == Enum.UserInputType.Touch
+	if not result or target or touchAim then
+		block.Transparency = 1
+		return
+	end
+
+	local root = result.root
+	local feet = root.Position + result.offset - Vector3.new(0, rootHeight(result.humanoid, root), 0)
+	block.CFrame = CFrame.new(feet + Vector3.new(0, BLOCK_SIZE.Y / 2, 0)) * root.CFrame.Rotation
+	block.Transparency = BLOCK_TRANSPARENCY
+	outline.Adornee = block
+end
+
+---------------------------------------------------------------- SPEED
+local changedHumanoid, normalSpeed
+
+local function restoreSpeed()
+	if changedHumanoid then
+		changedHumanoid.WalkSpeed = normalSpeed
+		changedHumanoid = nil
+	end
+end
+
+local function toggleSpeed()
+	speedOn = not speedOn
+	if not speedOn then restoreSpeed() end
+	refresh()
+end
+
+local function updateSpeed()
+	if not speedOn then return end
+	local _, humanoid = getCharacter()
+	if not humanoid then return end
+	if humanoid ~= changedHumanoid then
+		changedHumanoid = humanoid
+		normalSpeed = humanoid.WalkSpeed
+	end
+	humanoid.WalkSpeed = runSpeed
+end
+
+---------------------------------------------------------------- FLY
+local flyConnection, noclipConnection, attachment, velocity, align
+local collided = {}
+
+local function stopFlying()
+	if not flying then return end
+	flying = false
+	if flyConnection then flyConnection:Disconnect() flyConnection = nil end
+	if noclipConnection then noclipConnection:Disconnect() noclipConnection = nil end
+	for part in collided do
+		part.CanCollide = true
+	end
+	table.clear(collided)
+	if velocity then velocity:Destroy() velocity = nil end
+	if align then align:Destroy() align = nil end
+	if attachment then attachment:Destroy() attachment = nil end
+
+	local _, humanoid = getCharacter()
+	if humanoid then
+		humanoid.PlatformStand = false
+		humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+	end
+	refresh()
+end
+
+local function axis(positive, negative)
+	local value = 0
+	if UserInputService:IsKeyDown(positive) then value += 1 end
+	if UserInputService:IsKeyDown(negative) then value -= 1 end
+	return value
+end
+
+-- Direction from the character toward the mouse
+local function mouseDirection(camera, root)
+	local mouse = UserInputService:GetMouseLocation()
+	local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
+	return (ray.Origin + ray.Direction * 1000 - root.Position).Unit
+end
+
+local function startFlying()
+	local character, humanoid, root = getCharacter()
+	if not humanoid or not root or humanoid.Health <= 0 or humanoid.SeatPart then return end
+
+	flying = true
+	humanoid.PlatformStand = true
+
+	attachment = Instance.new("Attachment")
+	attachment.Parent = root
+
+	velocity = Instance.new("LinearVelocity")
+	velocity.Attachment0 = attachment
+	velocity.MaxForce = math.huge
+	velocity.VectorVelocity = Vector3.zero
+	velocity.Parent = root
+
+	align = Instance.new("AlignOrientation")
+	align.Mode = Enum.OrientationAlignmentMode.OneAttachment
+	align.Attachment0 = attachment
+	align.MaxTorque = math.huge
+	align.Responsiveness = 30
+	align.CFrame = root.CFrame.Rotation
+	align.Parent = root
+
+	noclipConnection = RunService.Stepped:Connect(function()
+		for _, part in character:GetDescendants() do
+			if part:IsA("BasePart") and part.CanCollide then
+				collided[part] = true
+				part.CanCollide = false
+			end
+		end
+	end)
+
+	flyConnection = RunService.RenderStepped:Connect(function()
+		local camera = workspace.CurrentCamera
+		local forward, facing = camera.CFrame.LookVector, camera.CFrame.Rotation
+		if flyMode == "Look" then
+			forward = mouseDirection(camera, root)
+			facing = CFrame.lookAlong(Vector3.zero, forward)
+		end
+
+		local direction = Vector3.zero
+		if not UserInputService:GetFocusedTextBox() then
+			direction = forward * axis(Enum.KeyCode.W, Enum.KeyCode.S)
+				+ camera.CFrame.RightVector * axis(Enum.KeyCode.D, Enum.KeyCode.A)
+			if flyMode == "Keys" then
+				direction += Vector3.yAxis * axis(Enum.KeyCode.Space, Enum.KeyCode.LeftControl)
+			end
+		end
+
+		velocity.VectorVelocity = if direction.Magnitude > 0 then direction.Unit * flySpeed else Vector3.zero
+		align.CFrame = facing
+	end)
+	refresh()
+end
+
+local function toggleFly()
+	if flying then stopFlying() else startFlying() end
+end
+
+local function nextFlyMode()
+	flyMode = if flyMode == "Keys" then "Look" else "Keys"
+	refresh()
+end
+
+connect(player.CharacterRemoving, stopFlying)
+
+---------------------------------------------------------------- ESP
+-- Close the old standalone ESP script if it's still running
+if type(shared.__UniversalESP_Cleanup) == "function" then pcall(shared.__UniversalESP_Cleanup) end
+
+local oldEspGui = playerGui:FindFirstChild("ClaudeHubESP")
+if oldEspGui then oldEspGui:Destroy() end
+
+local espGui = Instance.new("ScreenGui")
+espGui.Name = "ClaudeHubESP"
+espGui.ResetOnSpawn = false
+espGui.IgnoreGuiInset = true
+espGui.DisplayOrder = 100
+espGui.Enabled = espOn
+espGui.Parent = playerGui
+
+local function toggleESP()
+	espOn = not espOn
+	espGui.Enabled = espOn
+	refresh()
+end
+
+do
+	local objects = {}
+	local function newFrame(parent)
+		local f = Instance.new("Frame")
+		f.BorderSizePixel = 0
+		f.Visible = false
+		f.Parent = parent
+		return f
+	end
+
+	local function createESP(model)
+		local box = newFrame(espGui)
+		box.BackgroundTransparency = 1
+		local stroke = Instance.new("UIStroke")
+		stroke.Thickness = 1.5
+		stroke.Parent = box
+
+		local barBg = newFrame(espGui)
+		barBg.BackgroundColor3 = Color3.new(0, 0, 0)
+		local barFill = newFrame(barBg)
+		barFill.AnchorPoint = Vector2.new(0, 1)
+		barFill.Position = UDim2.new(0, 0, 1, 0)
+		barFill.Visible = true
+
+		local label = Instance.new("TextLabel")
+		label.BackgroundTransparency = 1
+		label.TextStrokeTransparency = 0
+		label.Font = Enum.Font.GothamBold
+		label.TextSize = 13
+		label.Visible = false
+		label.Parent = espGui
+
+		local line = newFrame(espGui)
+		line.AnchorPoint = Vector2.new(0.5, 0.5)
+
+		local o = {box = box, stroke = stroke, barBg = barBg, barFill = barFill, label = label, line = line}
+		objects[model] = o
+		return o
+	end
+
+	local function removeESP(model)
+		local o = objects[model]
+		if not o then return end
+		o.box:Destroy()
+		o.barBg:Destroy()
+		o.label:Destroy()
+		o.line:Destroy()
+		objects[model] = nil
+	end
+
+	local function hide(o)
+		o.box.Visible = false
+		o.barBg.Visible = false
+		o.label.Visible = false
+		o.line.Visible = false
+	end
+
+	local function getColor(plr)
+		if USE_TEAM_COLORS then
+			if plr.Team then
+				return plr.TeamColor.Color
+			end
+			return NEUTRAL_COLOR
+		end
+		if not plr.Team or not player.Team then
+			return NEUTRAL_COLOR
+		end
+		return plr.Team == player.Team and ALLY_COLOR or ENEMY_COLOR
+	end
+
+	-- Every model to draw: model -> its Player, or false for an NPC
+	local function findTargets()
+		local targets = {}
+		for _, plr in Players:GetPlayers() do
+			if plr ~= player and plr.Character and not isSkipped(plr) then
+				targets[plr.Character] = plr
+			end
+		end
+		if espNpcs then
+			for humanoid in humanoids do
+				local model = humanoid.Parent
+				if model and model:IsA("Model") and model ~= player.Character
+					and not Players:GetPlayerFromCharacter(model) then
+					targets[model] = false
+				end
+			end
+		end
+		return targets
+	end
+
+	connect(RunService.RenderStepped, function()
+		if not espOn then return end
+		local cam = workspace.CurrentCamera
+		local targets = findTargets()
+
+		for model in objects do
+			if targets[model] == nil then removeESP(model) end
+		end
+
+		for model, plr in targets do
+			local o = objects[model] or createESP(model)
+			local hrp = model:FindFirstChild("HumanoidRootPart")
+			local hum = model:FindFirstChildOfClass("Humanoid")
+
+			if not (hrp and hum and hum.Health > 0) then
+				hide(o)
+				continue
+			end
+
+			local top = cam:WorldToViewportPoint(hrp.Position + Vector3.new(0, 3, 0))
+			local bottom = cam:WorldToViewportPoint(hrp.Position - Vector3.new(0, 3.5, 0))
+
+			if top.Z <= 0 or bottom.Z <= 0 then
+				hide(o)
+				continue
+			end
+
+			local color = if plr then getColor(plr) else NPC_COLOR
+			local h = math.abs(bottom.Y - top.Y)
+			local w = h * 0.6
+			local x = top.X - w / 2
+			local y = top.Y
+
+			-- Box
+			o.box.Position = UDim2.fromOffset(x, y)
+			o.box.Size = UDim2.fromOffset(w, h)
+			o.box.Visible = true
+			o.stroke.Color = color
+
+			-- Health bar
+			local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+			o.barBg.Position = UDim2.fromOffset(x - 6, y)
+			o.barBg.Size = UDim2.fromOffset(3, h)
+			o.barBg.Visible = true
+			o.barFill.Size = UDim2.new(1, 0, pct, 0)
+			o.barFill.BackgroundColor3 = Color3.fromHSV(pct * 0.33, 1, 1)
+
+			-- Text
+			local dist = (cam.CFrame.Position - hrp.Position).Magnitude
+			o.label.Text = (if plr then "" else "NPC | ") .. string.format("%d HP | %dm", math.floor(hum.Health + 0.5), math.floor(dist + 0.5))
+			o.label.TextColor3 = color
+			o.label.Position = UDim2.fromOffset(x + w / 2 - 80, y + h + 2)
+			o.label.Size = UDim2.fromOffset(160, 14)
+			o.label.Visible = true
+
+			-- Facing line
+			local origin = hrp.Position
+			local tip = origin + hrp.CFrame.LookVector * FACING_LENGTH
+			local a = cam:WorldToViewportPoint(origin)
+			local b = cam:WorldToViewportPoint(tip)
+
+			if a.Z > 0 and b.Z > 0 then
+				local p1 = Vector2.new(a.X, a.Y)
+				local p2 = Vector2.new(b.X, b.Y)
+				local delta = p2 - p1
+				local mid = (p1 + p2) / 2
+				o.line.Size = UDim2.fromOffset(delta.Magnitude, 2)
+				o.line.Position = UDim2.fromOffset(mid.X, mid.Y)
+				o.line.Rotation = math.deg(math.atan2(delta.Y, delta.X))
+				o.line.BackgroundColor3 = color
+				o.line.Visible = true
+			else
+				o.line.Visible = false
+			end
+		end
+	end)
+end
+
+---------------------------------------------------------------- UI
+local oldGui = playerGui:FindFirstChild("ClaudeHub")
+if oldGui then oldGui:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "ClaudeHub"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 101
+gui.Parent = playerGui
+
+local function round(object, radius)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = radius or UDim.new(0, 6)
+	corner.Parent = object
+end
+
+local function create(class, parent, x, y, width, height, text)
+	local object = Instance.new(class)
+	object.Position = UDim2.fromOffset(x, y)
+	object.Size = UDim2.fromOffset(width, height)
+	object.BackgroundColor3 = BUTTON_COLOR
+	object.BorderSizePixel = 0
+	if text then
+		object.Font = Enum.Font.GothamBold
+		object.TextSize = 14
+		object.TextColor3 = Color3.new(1, 1, 1)
+		object.Text = text
+	end
+	object.Parent = parent
+	round(object)
+	return object
+end
+
+-- Window
+local WIDTH, TITLE_HEIGHT, FULL_HEIGHT = 300, 34, 256
+
+local window = create("Frame", gui, 0, 0, WIDTH, FULL_HEIGHT)
+window.Position = UDim2.new(0, 40, 0.5, -FULL_HEIGHT / 2)
+window.BackgroundColor3 = PANEL_COLOR
+window.BackgroundTransparency = 0.05
+window.Active = true
+window.ClipsDescendants = true
+
+local stroke = Instance.new("UIStroke")
+stroke.Thickness = 2
+stroke.Color = SELECTED_COLOR
+stroke.Parent = window
+
+local titleBar = create("TextLabel", window, 0, 0, WIDTH, TITLE_HEIGHT, "  Claude Hub")
+titleBar.TextXAlignment = Enum.TextXAlignment.Left
+titleBar.Active = true
+
+local minimizeButton = create("TextButton", window, WIDTH - 60, 5, 24, 24, "-")
+local closeButton = create("TextButton", window, WIDTH - 30, 5, 24, 24, "X")
+
+-- Shown while the hub is closed, so phones can reopen it
+local openButton = create("TextButton", gui, 0, 0, 44, 34, "CH")
+openButton.Position = UDim2.new(0, 12, 0.5, -17)
+openButton.Visible = false
+
+local pages, tabButtons = {}, {}
+for index, name in { "Teleport", "Players", "Speed", "Fly", "ESP" } do
+	local tab = create("TextButton", window, 8 + (index - 1) * 58, 42, 54, 28, name)
+	tab.TextSize = 11
+	tabButtons[name] = tab
+
+	local page = Instance.new("Frame")
+	page.Position = UDim2.fromOffset(0, 78)
+	page.Size = UDim2.fromOffset(WIDTH, FULL_HEIGHT - 78)
+	page.BackgroundTransparency = 1
+	page.Parent = window
+	pages[name] = page
+
+	tab.Activated:Connect(function()
+		currentTab = name
+		refresh()
+	end)
+end
+
+-- Teleport page
+local teleportButton = create("TextButton", pages.Teleport, 12, 0, 276, 30, "")
+local modeButton = create("TextButton", pages.Teleport, 12, 36, 276, 30, "")
+local studsBox = create("TextBox", pages.Teleport, 12, 72, 276, 30, "")
+studsBox.ClearTextOnFocus = false
+local wallsButton = create("TextButton", pages.Teleport, 12, 108, 276, 30, "")
+local teamButton = create("TextButton", pages.Teleport, 12, 144, 276, 30, "")
+
+-- ESP page
+local espButton = create("TextButton", pages.ESP, 12, 8, 276, 36, "")
+local npcButton = create("TextButton", pages.ESP, 12, 52, 276, 36, "")
+local espTeamButton = create("TextButton", pages.ESP, 12, 96, 276, 36, "")
+
+-- Players page
+local playerList = Instance.new("ScrollingFrame")
+playerList.Position = UDim2.fromOffset(12, 0)
+playerList.Size = UDim2.fromOffset(276, FULL_HEIGHT - 86)
+playerList.BackgroundTransparency = 1
+playerList.BorderSizePixel = 0
+playerList.ScrollBarThickness = 6
+playerList.CanvasSize = UDim2.new()
+playerList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+playerList.Parent = pages.Players
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.Padding = UDim.new(0, 4)
+listLayout.SortOrder = Enum.SortOrder.Name
+listLayout.Parent = playerList
+
+local playerButtons = {}
+
+local function rebuildPlayerList()
+	for _, button in playerButtons do
+		button:Destroy()
+	end
+	table.clear(playerButtons)
+	hoveredPlayer = nil
+
+	for _, other in Players:GetPlayers() do
+		if other == player or isSkipped(other) then continue end
+		local text = other.DisplayName .. " (@" .. other.Name .. ")"
+		local button = create("TextButton", playerList, 0, 0, 264, 28, text)
+		button.Name = string.lower(other.DisplayName)
+		button.TextSize = 13
+		button.TextTruncate = Enum.TextTruncate.AtEnd
+		if other.Team then button.TextColor3 = other.TeamColor.Color end
+		button.MouseEnter:Connect(function()
+			hoveredPlayer = other
+		end)
+		button.MouseLeave:Connect(function()
+			if hoveredPlayer == other then hoveredPlayer = nil end
+		end)
+		button.Activated:Connect(function()
+			teleportToPlayer(other)
+		end)
+		table.insert(playerButtons, button)
+	end
+end
+
+local function watchPlayer(other)
+	connect(other:GetPropertyChangedSignal("Team"), rebuildPlayerList)
+end
+
+for _, other in Players:GetPlayers() do
+	watchPlayer(other)
+end
+connect(Players.PlayerAdded, function(other)
+	watchPlayer(other)
+	rebuildPlayerList()
+end)
+connect(Players.PlayerRemoving, function()
+	task.defer(rebuildPlayerList) -- after the player is gone
+end)
+
+-- Speed and Fly pages share a layout
+local function stepper(page)
+	local minus = create("TextButton", page, 12, 8, 44, 36, "-")
+	local box = create("TextBox", page, 64, 8, 172, 36, "")
+	box.ClearTextOnFocus = false
+	local plus = create("TextButton", page, 244, 8, 44, 36, "+")
+	local toggle = create("TextButton", page, 12, 52, 276, 36, "")
+	return minus, box, plus, toggle
+end
+local speedMinus, speedBox, speedPlus, speedButton = stepper(pages.Speed)
+local flyMinus, flyBox, flyPlus, flyButton = stepper(pages.Fly)
+local flyModeButton = create("TextButton", pages.Fly, 12, 96, 276, 36, "")
+
+-- Bottom indicators: tap to toggle
+local function indicator(x)
+	local button = create("TextButton", gui, 0, 0, 110, 22, "")
+	button.AnchorPoint = Vector2.new(0.5, 1)
+	button.Position = UDim2.new(0.5, x, 1, -10)
+	button.BackgroundTransparency = 1
+	button.TextSize = 13
+	button.TextStrokeTransparency = 0.3
+	return button
+end
+local teleportStatus = indicator(-171)
+local speedStatus = indicator(-57)
+local flyStatus = indicator(57)
+local espStatus = indicator(171)
+
+local function paint(button, on, text)
+	button.TextColor3 = on and ON_COLOR or OFF_COLOR
+	button.Text = text
+end
+
+local function onOff(value)
+	return value and "ON" or "OFF"
+end
+
+function refresh()
+	window.Visible = hubOpen
+	openButton.Visible = not hubOpen
+	window.Size = UDim2.fromOffset(WIDTH, minimized and TITLE_HEIGHT or FULL_HEIGHT)
+	minimizeButton.Text = minimized and "+" or "-"
+	closeButton.Modal = hubOpen and not minimized -- frees the mouse in first person
+
+	for name, page in pages do
+		page.Visible = not minimized and name == currentTab
+		tabButtons[name].Visible = not minimized
+		tabButtons[name].BackgroundColor3 = name == currentTab and SELECTED_COLOR or BUTTON_COLOR
+	end
+
+	paint(teleportButton, teleportOn, "Teleport: " .. onOff(teleportOn))
+	modeButton.Text = "Mode: " .. MODE_NAMES[mode]
+	studsBox.Text = "Forward studs: " .. studs
+	wallsButton.Text = "Stop at walls: " .. onOff(stopAtWalls)
+	paint(teamButton, teamCheckOn(), "Team check: " .. onOff(teamCheckOn()))
+	paint(espButton, espOn, "ESP: " .. onOff(espOn))
+	paint(npcButton, espNpcs, "Show NPCs: " .. onOff(espNpcs))
+	paint(espTeamButton, teamCheckOn(), "Team check: " .. onOff(teamCheckOn()))
+
+	speedBox.Text = tostring(runSpeed)
+	paint(speedButton, speedOn, "Speed: " .. onOff(speedOn))
+
+	flyBox.Text = tostring(flySpeed)
+	paint(flyButton, flying, "Fly: " .. onOff(flying))
+	flyModeButton.Text = "Fly mode: " .. flyMode
+
+	paint(teleportStatus, teleportOn, "● TP: " .. mode)
+	paint(speedStatus, speedOn, "● Speed " .. runSpeed)
+	paint(flyStatus, flying, "● Fly " .. flyMode)
+	paint(espStatus, espOn, "● ESP")
+end
+
+local function onTeamCheckChanged()
+	rebuildPlayerList()
+	refresh()
+end
+connect(player:GetAttributeChangedSignal(TEAM_ATTRIBUTE), onTeamCheckChanged)
+connect(player:GetPropertyChangedSignal("Team"), onTeamCheckChanged)
+
+local function toggleTeleport()
+	teleportOn = not teleportOn
+	refresh()
+end
+
+local function nextMode()
+	mode = NEXT_MODE[mode]
+	refresh()
+end
+
+local function toggleHub()
+	hubOpen = not hubOpen
+	refresh()
+end
+
+-- Keeps the value inside its limits; a non-number keeps the old one
+local function clampRound(value, old, min, max)
+	return value and math.clamp(math.floor(value + 0.5), min, max) or old
+end
+
+local function setSpeed(value)
+	runSpeed = clampRound(value, runSpeed, MIN_SPEED, MAX_SPEED)
+	refresh()
+end
+
+local function setFlySpeed(value)
+	flySpeed = clampRound(value, flySpeed, MIN_FLY, MAX_FLY)
+	refresh()
+end
+
+minimizeButton.Activated:Connect(function()
+	minimized = not minimized
+	refresh()
+end)
+closeButton.Activated:Connect(toggleHub)
+openButton.Activated:Connect(toggleHub)
+
+teleportButton.Activated:Connect(toggleTeleport)
+teleportStatus.Activated:Connect(toggleTeleport)
+modeButton.Activated:Connect(nextMode)
+wallsButton.Activated:Connect(function()
+	stopAtWalls = not stopAtWalls
+	refresh()
+end)
+local function toggleTeamCheck()
+	player:SetAttribute(TEAM_ATTRIBUTE, not teamCheckOn())
+end
+teamButton.Activated:Connect(toggleTeamCheck)
+espButton.Activated:Connect(toggleESP)
+espTeamButton.Activated:Connect(toggleTeamCheck)
+npcButton.Activated:Connect(function()
+	espNpcs = not espNpcs
+	refresh()
+end)
+espStatus.Activated:Connect(toggleESP)
+studsBox.FocusLost:Connect(function()
+	local number = tonumber(string.match(studsBox.Text, "%d*%.?%d+"))
+	if number then studs = math.clamp(number, 1, MAX_STUDS) end
+	refresh()
+end)
+
+speedButton.Activated:Connect(toggleSpeed)
+speedStatus.Activated:Connect(toggleSpeed)
+speedMinus.Activated:Connect(function() setSpeed(runSpeed - SPEED_STEP) end)
+speedPlus.Activated:Connect(function() setSpeed(runSpeed + SPEED_STEP) end)
+speedBox.FocusLost:Connect(function() setSpeed(tonumber(speedBox.Text)) end)
+
+flyButton.Activated:Connect(toggleFly)
+flyStatus.Activated:Connect(toggleFly)
+flyModeButton.Activated:Connect(nextFlyMode)
+flyMinus.Activated:Connect(function() setFlySpeed(flySpeed - FLY_STEP) end)
+flyPlus.Activated:Connect(function() setFlySpeed(flySpeed + FLY_STEP) end)
+flyBox.FocusLost:Connect(function() setFlySpeed(tonumber(flyBox.Text)) end)
+
+-- Dragging (mouse and touch)
+local dragInput, dragStart, startPosition
+connect(titleBar.InputBegan, function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		dragInput, dragStart, startPosition = input, input.Position, window.Position
+	end
+end)
+connect(UserInputService.InputChanged, function(input)
+	if not dragInput then return end
+	local isMouse = dragInput.UserInputType == Enum.UserInputType.MouseButton1
+		and input.UserInputType == Enum.UserInputType.MouseMovement
+	if isMouse or input == dragInput then
+		local delta = input.Position - dragStart
+		window.Position = UDim2.new(
+			startPosition.X.Scale, startPosition.X.Offset + delta.X,
+			startPosition.Y.Scale, startPosition.Y.Offset + delta.Y
+		)
+	end
+end)
+connect(UserInputService.InputEnded, function(input)
+	if not dragInput then return end
+	local mouseUp = dragInput.UserInputType == Enum.UserInputType.MouseButton1
+		and input.UserInputType == Enum.UserInputType.MouseButton1
+	if mouseUp or input == dragInput then
+		dragInput = nil
+	end
+end)
+
+---------------------------------------------------------------- LOOP, INPUT, CLEANUP
+connect(RunService.RenderStepped, function()
+	updateSpeed()
+	updatePreview()
+end)
+
+local function cleanup()
+	stopFlying()
+	speedOn = false
+	restoreSpeed()
+	for _, connection in connections do
+		connection:Disconnect()
+	end
+	table.clear(connections)
+	outline:Destroy()
+	block:Destroy()
+	gui:Destroy()
+	espGui:Destroy()
+	if shared[CLEANUP_KEY] == cleanup then shared[CLEANUP_KEY] = nil end
+end
+shared[CLEANUP_KEY] = cleanup
+
+connect(UserInputService.InputBegan, function(input, processed)
+	if processed then return end
+	local key = input.KeyCode
+
+	if key == KEYS.hub then
+		toggleHub()
+	elseif key == KEYS.destroy or key == KEYS.destroyAlt then
+		cleanup()
+	elseif key == KEYS.teleport or key == KEYS.teleportPad then
+		teleport()
+	elseif key == KEYS.esp then
+		toggleESP()
+	elseif key == KEYS.team then
+		toggleTeamCheck()
+	elseif key == KEYS.mode then
+		nextMode()
+	elseif key == KEYS.settings then
+		hubOpen, minimized, currentTab = true, false, "Teleport"
+		refresh()
+	elseif key == KEYS.fly then
+		toggleFly()
+	elseif key == KEYS.flyMode then
+		nextFlyMode()
+	end
+end)
+
+connect(UserInputService.TouchTapInWorld, function(position, processed)
+	if processed then return end
+	if UserInputService:GetLastInputType() ~= Enum.UserInputType.Touch then return end
+	teleport(position)
+end)
+
+rebuildPlayerList()
+refresh()
