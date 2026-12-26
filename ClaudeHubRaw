@@ -5667,16 +5667,6 @@ local Players = game:GetService("Players")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- These places run the script again every time you respawn, which would make a second hub
-if script:IsDescendantOf(playerGui) or (player.Character and script:IsDescendantOf(player.Character)) then
-	warn("[Claude Hub] Move this LocalScript to StarterPlayer > StarterPlayerScripts.")
-	return
-end
-if playerGui:FindFirstChild("ClaudeHub") then
-	warn("[Claude Hub] There are two copies in this game. Delete one of them.")
-	return
-end
-
 local gui = Instance.new("ScreenGui")
 gui.Name = "ClaudeHub"
 gui.ResetOnSpawn = false
