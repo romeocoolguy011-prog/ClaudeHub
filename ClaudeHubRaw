@@ -1,5 +1,6 @@
 -- Claude Hub
 -- LocalScript: put in StarterPlayer > StarterPlayerScripts
+-- Sidebar: Home, Teleport, Players, Speed, Fly, ESP
 -- H = show / hide hub | - button = minimize | drag by the title bar | PageUp / PageDown = remove hub
 -- Teleport: X = teleport (tap on phones, Y on controller) | B = change mode | P = teleport tab
 -- Players tab: search, sort, TP or View (spectate) a player, choose where you land
@@ -37,9 +38,9 @@ local KEYS = {
 
 local ON_COLOR = Color3.fromRGB(70, 255, 100)
 local OFF_COLOR = Color3.fromRGB(255, 70, 70)
-local PANEL_COLOR = Color3.fromRGB(20, 20, 24)
-local BUTTON_COLOR = Color3.fromRGB(40, 40, 48)
-local SELECTED_COLOR = Color3.fromRGB(85, 85, 105)
+local PANEL_COLOR = Color3.fromRGB(23, 21, 29)
+local BUTTON_COLOR = Color3.fromRGB(36, 34, 44)
+local SELECTED_COLOR = Color3.fromRGB(70, 64, 92)
 
 -- Team check: hides teammates from ESP and teleport
 local TEAM_ATTRIBUTE = "TeamCheck"
@@ -97,7 +98,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 
 local teleportOn, speedOn, flying, espOn = true, false, false, true
 local hubOpen, minimized = true, false
-local currentTab = "Teleport"
+local currentTab = "Home"
 
 local connections = {}
 local function connect(signal, callback)
@@ -670,6 +671,18 @@ local function round(object, radius)
 	corner.Parent = object
 end
 
+local STROKE_COLOR = Color3.fromRGB(62, 58, 76)
+local MUTED_COLOR = Color3.fromRGB(175, 172, 190)
+
+local function outlineBox(object, color)
+	local border = Instance.new("UIStroke")
+	border.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	border.Color = color or STROKE_COLOR
+	border.Thickness = 1
+	border.Parent = object
+	return border
+end
+
 local function create(class, parent, x, y, width, height, text)
 	local object = Instance.new(class)
 	object.Position = UDim2.fromOffset(x, y)
@@ -683,47 +696,105 @@ local function create(class, parent, x, y, width, height, text)
 		object.Text = text
 	end
 	object.Parent = parent
-	round(object)
+	round(object, UDim.new(0, 8))
+	if class == "TextButton" or class == "TextBox" then outlineBox(object) end
+	return object
+end
+
+local function label(parent, x, y, width, height, text, size, color)
+	local object = create("TextLabel", parent, x, y, width, height, text)
+	object.BackgroundTransparency = 1
+	object.TextSize = size
+	object.TextColor3 = color or Color3.new(1, 1, 1)
+	object.TextXAlignment = Enum.TextXAlignment.Left
+	object.TextTruncate = Enum.TextTruncate.AtEnd
+	if size <= 12 then object.Font = Enum.Font.Gotham end
+	return object
+end
+
+-- A panel that fades from dark into a tint
+local function card(class, parent, x, y, width, height, tint)
+	local object = create(class, parent, x, y, width, height)
+	object.BackgroundColor3 = Color3.new(1, 1, 1)
+	if class == "TextButton" then
+		object.Text = ""
+		object.AutoButtonColor = false
+	end
+	local gradient = Instance.new("UIGradient")
+	gradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(12, 11, 16)),
+		ColorSequenceKeypoint.new(0.45, Color3.fromRGB(22, 20, 28)),
+		ColorSequenceKeypoint.new(1, tint),
+	})
+	gradient.Rotation = 60
+	gradient.Parent = object
+	if class ~= "TextButton" then outlineBox(object) end
 	return object
 end
 
 -- Window
-local WIDTH, TITLE_HEIGHT, FULL_HEIGHT = 300, 34, 330
+local WIDTH, TITLE_HEIGHT, FULL_HEIGHT = 600, 44, 384
+local SIDEBAR_WIDTH = 52
+
+local viewport = workspace.CurrentCamera.ViewportSize
+local scale = math.clamp(math.min((viewport.X - 24) / WIDTH, (viewport.Y - 90) / FULL_HEIGHT), 0.5, 1)
 
 local window = create("Frame", gui, 0, 0, WIDTH, FULL_HEIGHT)
-window.Position = UDim2.new(0, 40, 0.5, -FULL_HEIGHT / 2)
+window.AnchorPoint = Vector2.new(0.5, 0)
+window.Position = UDim2.new(0.5, 0, 0.5, -FULL_HEIGHT / 2 * scale)
 window.BackgroundColor3 = PANEL_COLOR
-window.BackgroundTransparency = 0.05
+window.BackgroundTransparency = 0.04
 window.Active = true
 window.ClipsDescendants = true
+outlineBox(window)
 
-local stroke = Instance.new("UIStroke")
-stroke.Thickness = 2
-stroke.Color = SELECTED_COLOR
-stroke.Parent = window
+local uiScale = Instance.new("UIScale")
+uiScale.Scale = scale
+uiScale.Parent = window
 
-local titleBar = create("TextLabel", window, 0, 0, WIDTH, TITLE_HEIGHT, "  Claude Hub")
+local titleBar = create("TextLabel", window, 0, 0, WIDTH, TITLE_HEIGHT, "Claude Hub")
+titleBar.BackgroundTransparency = 1
+titleBar.TextSize = 16
 titleBar.TextXAlignment = Enum.TextXAlignment.Left
-titleBar.Active = true
 titleBar.TextTruncate = Enum.TextTruncate.AtEnd
+titleBar.Active = true
 
-local minimizeButton = create("TextButton", window, WIDTH - 60, 5, 24, 24, "-")
-local closeButton = create("TextButton", window, WIDTH - 30, 5, 24, 24, "X")
+local titlePadding = Instance.new("UIPadding")
+titlePadding.PaddingLeft = UDim.new(0, 52)
+titlePadding.PaddingRight = UDim.new(0, 84)
+titlePadding.Parent = titleBar
+
+local logo = create("TextLabel", window, 11, 7, 30, 30, "C")
+logo.BackgroundColor3 = Color3.fromRGB(125, 105, 220)
+logo.TextSize = 17
+round(logo, UDim.new(1, 0))
+
+local divider = create("Frame", window, 0, TITLE_HEIGHT - 1, WIDTH, 1)
+divider.BackgroundColor3 = STROKE_COLOR
+
+local minimizeButton = create("TextButton", window, WIDTH - 72, 8, 28, 28, "-")
+local closeButton = create("TextButton", window, WIDTH - 38, 8, 28, 28, "X")
 
 -- Shown while the hub is closed, so phones can reopen it
 local openButton = create("TextButton", gui, 0, 0, 44, 34, "CH")
 openButton.Position = UDim2.new(0, 12, 0.5, -17)
 openButton.Visible = false
 
+local sidebar = create("Frame", window, 0, TITLE_HEIGHT, SIDEBAR_WIDTH, FULL_HEIGHT - TITLE_HEIGHT)
+sidebar.BackgroundTransparency = 1
+local sideLine = create("Frame", sidebar, SIDEBAR_WIDTH - 1, 0, 1, FULL_HEIGHT - TITLE_HEIGHT)
+sideLine.BackgroundColor3 = STROKE_COLOR
+
 local pages, tabButtons = {}, {}
-for index, name in { "Teleport", "Players", "Speed", "Fly", "ESP" } do
-	local tab = create("TextButton", window, 8 + (index - 1) * 58, 42, 54, 28, name)
-	tab.TextSize = 11
+local ICONS = { Home = "🏠", Teleport = "📍", Players = "👥", Speed = "⚡", Fly = "🕊", ESP = "👁" }
+for index, name in { "Home", "Teleport", "Players", "Speed", "Fly", "ESP" } do
+	local tab = create("TextButton", sidebar, 8, 10 + (index - 1) * 44, 36, 36, ICONS[name])
+	tab.TextSize = 18
 	tabButtons[name] = tab
 
 	local page = Instance.new("Frame")
-	page.Position = UDim2.fromOffset(0, 78)
-	page.Size = UDim2.fromOffset(WIDTH, FULL_HEIGHT - 78)
+	page.Position = UDim2.fromOffset(SIDEBAR_WIDTH, TITLE_HEIGHT + 8)
+	page.Size = UDim2.fromOffset(WIDTH - SIDEBAR_WIDTH, FULL_HEIGHT - TITLE_HEIGHT - 8)
 	page.BackgroundTransparency = 1
 	page.Parent = window
 	pages[name] = page
@@ -734,32 +805,157 @@ for index, name in { "Teleport", "Players", "Speed", "Fly", "ESP" } do
 	end)
 end
 
+---------------------------------------------------------------- HOME PAGE
+local updateHome -- called from refresh and the main loop
+
+do
+	local home = pages.Home
+
+	-- Greeting
+	local greeting = card("Frame", home, 12, 0, 524, 76, Color3.fromRGB(38, 34, 50))
+	local avatar = create("ImageLabel", greeting, 8, 8, 60, 60)
+	label(greeting, 80, 18, 430, 22, "Hello, " .. player.DisplayName, 18)
+	label(greeting, 80, 42, 430, 18, "@" .. player.Name, 12, MUTED_COLOR)
+	task.spawn(function()
+		local ok, image = pcall(Players.GetUserThumbnailAsync, Players, player.UserId,
+			Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+		if ok then avatar.Image = image end
+	end)
+
+	local function tile(parent, x, y, width, height, title)
+		local frame = create("Frame", parent, x, y, width, height)
+		frame.BackgroundTransparency = 0.25
+		label(frame, 8, 3, width - 12, 14, title, 12)
+		return label(frame, 8, 17, width - 12, 13, "...", 10, MUTED_COLOR)
+	end
+
+	-- Server
+	local server = card("Frame", home, 12, 84, 300, 168, Color3.fromRGB(24, 92, 66))
+	label(server, 12, 8, 276, 20, "Server", 16)
+	label(server, 12, 28, 276, 14, "About the session you're in", 11, MUTED_COLOR)
+	local playerCount = tile(server, 10, 48, 137, 34, "Players")
+	local maxCount = tile(server, 153, 48, 137, 34, "Maximum")
+	local ping = tile(server, 10, 87, 137, 34, "Ping")
+	local region = tile(server, 153, 87, 137, 34, "Your region")
+	local uptime = tile(server, 10, 126, 137, 34, "In server for")
+	local team = tile(server, 153, 126, 137, 34, "Your team")
+	task.spawn(function()
+		local ok, code = pcall(function()
+			return game:GetService("LocalizationService"):GetCountryRegionForPlayerAsync(player)
+		end)
+		region.Text = ok and code or "Unknown"
+	end)
+
+	-- Shortcut to the player list
+	local shortcut = card("TextButton", home, 12, 260, 300, 60, Color3.fromRGB(64, 62, 190))
+	label(shortcut, 14, 10, 270, 22, "Players", 18)
+	label(shortcut, 14, 33, 270, 16, "Tap to teleport or spectate", 12, MUTED_COLOR)
+	shortcut.Activated:Connect(function()
+		currentTab = "Players"
+		refresh()
+	end)
+
+	-- What's switched on
+	local status = card("Frame", home, 320, 84, 216, 84, Color3.fromRGB(122, 40, 46))
+	label(status, 12, 8, 192, 20, "Active", 16)
+	local activeText = label(status, 12, 32, 192, 44, "", 12, MUTED_COLOR)
+	activeText.TextWrapped = true
+	activeText.TextYAlignment = Enum.TextYAlignment.Top
+
+	-- Friends
+	local friends = card("Frame", home, 320, 176, 216, 144, Color3.fromRGB(120, 92, 20))
+	label(friends, 12, 8, 192, 20, "Friends", 16)
+	label(friends, 12, 28, 192, 14, "What your friends are doing", 11, MUTED_COLOR)
+	local inServer = tile(friends, 10, 50, 95, 40, "In server")
+	local offline = tile(friends, 111, 50, 95, 40, "Offline")
+	local online = tile(friends, 10, 96, 95, 40, "Online")
+	local all = tile(friends, 111, 96, 95, 40, "All")
+
+	local friendIds, inServerReady = {}, false
+
+	local function countInServer()
+		local count = 0
+		for _, other in Players:GetPlayers() do
+			if friendIds[other.UserId] then count += 1 end
+		end
+		if inServerReady then inServer.Text = count .. " friends" end
+	end
+
+	-- Web calls, so they run once in the background
+	task.spawn(function()
+		local ok = pcall(function()
+			local friendPages = Players:GetFriendsAsync(player.UserId)
+			local total = 0
+			while true do
+				for _, friend in friendPages:GetCurrentPage() do
+					friendIds[friend.Id] = true
+					total += 1
+				end
+				if friendPages.IsFinished then break end
+				friendPages:AdvanceToNextPageAsync()
+			end
+			all.Text = total .. " friends"
+			inServerReady = true
+			countInServer()
+
+			local onlineOk, list = pcall(function()
+				return player:GetFriendsOnline(200)
+			end)
+			online.Text = onlineOk and #list .. " friends" or "Unavailable"
+			offline.Text = onlineOk and math.max(total - #list, 0) .. " friends" or "Unavailable"
+		end)
+		if not ok then
+			for _, field in { inServer, offline, online, all } do
+				field.Text = "Unavailable"
+			end
+		end
+	end)
+
+	function updateHome()
+		playerCount.Text = #Players:GetPlayers() .. " playing"
+		maxCount.Text = Players.MaxPlayers .. " can join"
+		ping.Text = math.floor(player:GetNetworkPing() * 1000 + 0.5) .. " ms"
+		local seconds = math.floor(time())
+		uptime.Text = string.format("%02d:%02d:%02d", seconds // 3600, seconds // 60 % 60, seconds % 60)
+		team.Text = player.Team and player.Team.Name or "None"
+		countInServer()
+
+		local active = {}
+		if teleportOn then table.insert(active, "Teleport") end
+		if speedOn then table.insert(active, "Speed") end
+		if flying then table.insert(active, "Fly") end
+		if espOn then table.insert(active, "ESP") end
+		if teamCheckOn() then table.insert(active, "Team check") end
+		activeText.Text = #active > 0 and table.concat(active, ", ") or "Nothing is on"
+	end
+end
+
 -- Teleport page
-local teleportButton = create("TextButton", pages.Teleport, 12, 0, 276, 30, "")
-local modeButton = create("TextButton", pages.Teleport, 12, 36, 276, 30, "")
-local studsBox = create("TextBox", pages.Teleport, 12, 72, 276, 30, "")
+local teleportButton = create("TextButton", pages.Teleport, 12, 0, 524, 40, "")
+local modeButton = create("TextButton", pages.Teleport, 12, 48, 524, 40, "")
+local studsBox = create("TextBox", pages.Teleport, 12, 96, 524, 40, "")
 studsBox.ClearTextOnFocus = false
-local wallsButton = create("TextButton", pages.Teleport, 12, 108, 276, 30, "")
-local teamButton = create("TextButton", pages.Teleport, 12, 144, 276, 30, "")
+local wallsButton = create("TextButton", pages.Teleport, 12, 144, 524, 40, "")
+local teamButton = create("TextButton", pages.Teleport, 12, 192, 524, 40, "")
 
 -- ESP page
-local espButton = create("TextButton", pages.ESP, 12, 8, 276, 36, "")
-local npcButton = create("TextButton", pages.ESP, 12, 52, 276, 36, "")
-local espTeamButton = create("TextButton", pages.ESP, 12, 96, 276, 36, "")
+local espButton = create("TextButton", pages.ESP, 12, 0, 524, 40, "")
+local npcButton = create("TextButton", pages.ESP, 12, 48, 524, 40, "")
+local espTeamButton = create("TextButton", pages.ESP, 12, 96, 524, 40, "")
 
 -- Players page
-local searchBox = create("TextBox", pages.Players, 12, 0, 276, 28, "")
+local searchBox = create("TextBox", pages.Players, 12, 0, 524, 32, "")
 searchBox.ClearTextOnFocus = false
 searchBox.PlaceholderText = "Search players..."
-local sortButton = create("TextButton", pages.Players, 12, 32, 90, 28, "")
-local sideButton = create("TextButton", pages.Players, 105, 32, 90, 28, "")
-local landBox = create("TextBox", pages.Players, 198, 32, 90, 28, "")
+local sortButton = create("TextButton", pages.Players, 12, 40, 170, 32, "")
+local sideButton = create("TextButton", pages.Players, 189, 40, 170, 32, "")
+local landBox = create("TextBox", pages.Players, 366, 40, 170, 32, "")
 landBox.ClearTextOnFocus = false
 sortButton.TextSize, sideButton.TextSize, landBox.TextSize = 12, 12, 12
 
 local playerList = Instance.new("ScrollingFrame")
-playerList.Position = UDim2.fromOffset(12, 64)
-playerList.Size = UDim2.fromOffset(276, 144)
+playerList.Position = UDim2.fromOffset(12, 80)
+playerList.Size = UDim2.fromOffset(524, 204)
 playerList.BackgroundTransparency = 1
 playerList.BorderSizePixel = 0
 playerList.ScrollBarThickness = 6
@@ -772,9 +968,9 @@ listLayout.Padding = UDim.new(0, 4)
 listLayout.SortOrder = Enum.SortOrder.LayoutOrder
 listLayout.Parent = playerList
 
-local previousButton = create("TextButton", pages.Players, 12, 214, 44, 30, "<")
-local stopViewButton = create("TextButton", pages.Players, 60, 214, 180, 30, "")
-local nextButton = create("TextButton", pages.Players, 244, 214, 44, 30, ">")
+local previousButton = create("TextButton", pages.Players, 12, 292, 56, 32, "<")
+local stopViewButton = create("TextButton", pages.Players, 76, 292, 396, 32, "")
+local nextButton = create("TextButton", pages.Players, 480, 292, 56, 32, ">")
 stopViewButton.TextSize = 12
 stopViewButton.TextTruncate = Enum.TextTruncate.AtEnd
 
@@ -883,16 +1079,16 @@ local function rebuildPlayerList()
 	for _, other in Players:GetPlayers() do
 		if other == player or isSkipped(other) then continue end
 
-		local frame = create("Frame", playerList, 0, 0, 264, 34)
-		local name = create("TextLabel", frame, 6, 0, 156, 34, "")
+		local frame = create("Frame", playerList, 0, 0, 512, 36)
+		local name = create("TextLabel", frame, 10, 1, 370, 34, "")
 		name.BackgroundTransparency = 1
 		name.TextXAlignment = Enum.TextXAlignment.Left
 		name.TextTruncate = Enum.TextTruncate.AtEnd
 		name.TextSize = 12
 		if other.Team then name.TextColor3 = other.TeamColor.Color end
 
-		local tp = create("TextButton", frame, 166, 4, 40, 26, "TP")
-		local view = create("TextButton", frame, 210, 4, 50, 26, "View")
+		local tp = create("TextButton", frame, 386, 5, 52, 26, "TP")
+		local view = create("TextButton", frame, 444, 5, 62, 26, "View")
 		tp.TextSize, view.TextSize = 12, 12
 		tp.BackgroundColor3 = SELECTED_COLOR
 
@@ -949,16 +1145,16 @@ stopViewButton.Activated:Connect(stopSpectating)
 
 -- Speed and Fly pages share a layout
 local function stepper(page)
-	local minus = create("TextButton", page, 12, 8, 44, 36, "-")
-	local box = create("TextBox", page, 64, 8, 172, 36, "")
+	local minus = create("TextButton", page, 12, 0, 60, 40, "-")
+	local box = create("TextBox", page, 80, 0, 388, 40, "")
 	box.ClearTextOnFocus = false
-	local plus = create("TextButton", page, 244, 8, 44, 36, "+")
-	local toggle = create("TextButton", page, 12, 52, 276, 36, "")
+	local plus = create("TextButton", page, 476, 0, 60, 40, "+")
+	local toggle = create("TextButton", page, 12, 48, 524, 40, "")
 	return minus, box, plus, toggle
 end
 local speedMinus, speedBox, speedPlus, speedButton = stepper(pages.Speed)
 local flyMinus, flyBox, flyPlus, flyButton = stepper(pages.Fly)
-local flyModeButton = create("TextButton", pages.Fly, 12, 96, 276, 36, "")
+local flyModeButton = create("TextButton", pages.Fly, 12, 96, 524, 40, "")
 
 -- Bottom indicators: tap to toggle
 local function indicator(x)
@@ -991,9 +1187,9 @@ function refresh()
 	minimizeButton.Text = minimized and "+" or "-"
 	closeButton.Modal = hubOpen and not minimized -- frees the mouse in first person
 
+	sidebar.Visible = not minimized
 	for name, page in pages do
 		page.Visible = not minimized and name == currentTab
-		tabButtons[name].Visible = not minimized
 		tabButtons[name].BackgroundColor3 = name == currentTab and SELECTED_COLOR or BUTTON_COLOR
 	end
 
@@ -1017,7 +1213,8 @@ function refresh()
 	sideButton.Text = landSide
 	landBox.Text = landStuds .. " studs"
 	stopViewButton.Text = spectating and "Stop watching " .. spectating.DisplayName or "Not spectating"
-	titleBar.Text = spectating and "  Watching " .. spectating.DisplayName or "  Claude Hub"
+	titleBar.Text = spectating and "Watching " .. spectating.DisplayName or "Claude Hub"
+	updateHome()
 	updateRows()
 
 	paint(teleportStatus, teleportOn, "● TP: " .. mode)
@@ -1137,11 +1334,17 @@ connect(UserInputService.InputEnded, function(input)
 end)
 
 ---------------------------------------------------------------- LOOP, INPUT, CLEANUP
-local sinceListUpdate = 0
+local sinceListUpdate, sinceHomeUpdate = 0, 0
 connect(RunService.RenderStepped, function(dt)
 	updateSpeed()
 	updateSpectate()
 	updatePreview()
+
+	sinceHomeUpdate += dt
+	if sinceHomeUpdate >= 1 and hubOpen and not minimized and currentTab == "Home" then
+		sinceHomeUpdate = 0
+		updateHome()
+	end
 
 	sinceListUpdate += dt
 	if sinceListUpdate >= LIST_UPDATE_SECONDS and hubOpen and not minimized and currentTab == "Players" then
