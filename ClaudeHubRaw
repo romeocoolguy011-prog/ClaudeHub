@@ -287,6 +287,7 @@ Settings.pages = {
 				name = "What it shows",
 				items = {
 					choice("espStyle", "Box", "Style", "A box around them, a glow on their body, or both", { { "Box", "Box" }, { "Glow", "Glow" }, { "Both", "Both" } }),
+					slider("espCorner", 10, 0, 100, 5, "%", "Box roundness", "0 is a square, 100 is fully round"),
 					toggle("espNames", true, "Name", "Their name above the box"),
 					toggle("espHealth", true, "Health", "A health bar and how much they have left"),
 					toggle("espDistance", true, "Distance", "How many studs away they are"),
@@ -1735,6 +1736,8 @@ local Esp = {}
 
 local UPDATE_EVERY = 0.1
 local FACING_LENGTH = 6
+-- Pixels around the box for the words and the health bar. Roblox doesn't draw what's outside a marker's own area
+local ROOM_X, ROOM_Y = 260, 48
 local NPC_COLOR = Color3.fromRGB(255, 170, 60)
 local NO_TEAM = Color3.fromRGB(255, 255, 255)
 local FRIEND, ENEMY = Color3.fromRGB(80, 255, 120), Color3.fromRGB(255, 80, 80)
@@ -1754,20 +1757,24 @@ local function create(root, humanoid)
 	local gui = Ui.make("BillboardGui", {
 		AlwaysOnTop = true, LightInfluence = 0, ClipsDescendants = false, ResetOnSpawn = false,
 	})
-	local box = Ui.make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = gui })
-	Ui.make("UICorner", { CornerRadius = UDim.new(0, 4), Parent = box })
+	local body = Ui.make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, -ROOM_X, 1, -ROOM_Y),
+		BackgroundTransparency = 1, Parent = gui,
+	})
+	local box = Ui.make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = body })
+	local corner = Ui.make("UICorner", { Parent = box })
 	local outline = Ui.make("UIStroke", { Thickness = 1.5, Parent = box })
 	local bar = Ui.make("Frame", {
 		AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(-5, 0), Size = UDim2.new(0, 4, 1, 0),
-		BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.4, Parent = gui,
+		BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.4, Parent = body,
 	})
 	local fill = Ui.make("Frame", {
 		AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.fromScale(1, 1), Parent = bar,
 	})
 
 	local marker = {
-		root = root, gui = gui, box = box, outline = outline, bar = bar, fill = fill, name = label(gui, -4, true),
-		info = label(gui, 4, false), line = nil, glow = nil,
+		root = root, gui = gui, box = box, corner = corner, outline = outline, bar = bar, fill = fill, name = label(body, -4, true),
+		info = label(body, 4, false), line = nil, glow = nil,
 	}
 
 	-- Measure the character so the box fits any body
@@ -1775,7 +1782,7 @@ local function create(root, humanoid)
 	local top = if head then head.Position.Y + head.Size.Y / 2 - root.Position.Y else 2.2
 	local bottom = root.Size.Y / 2 + humanoid.HipHeight + (if humanoid.RigType == Enum.HumanoidRigType.R6 then 2 else 0)
 	local height = math.max(top + bottom, 2) + 0.4
-	gui.Size = UDim2.fromScale(height * 0.68, height) -- for a BillboardGui, scale means studs
+	gui.Size = UDim2.new(height * 0.68, ROOM_X, height, ROOM_Y) -- for a BillboardGui, scale means studs
 	gui.StudsOffsetWorldSpace = Vector3.new(0, (top - bottom) / 2, 0)
 	gui.Adornee = root
 
@@ -1807,19 +1814,19 @@ local function colorFor(other)
 	return if Targets.isTeammate(other) then FRIEND else ENEMY
 end
 
-local function update(marker, color, name, position, health, maxHealth)
-	local distance = (workspace.CurrentCamera.CFrame.Position - position).Magnitude
+local function update(marker, color, name, distance, health, maxHealth)
 	local inRange = distance <= Store.get("espRange")
 	marker.gui.Enabled = inRange
 
 	local style = Store.get("espStyle")
 	marker.box.Visible = style ~= "Glow"
+	marker.corner.CornerRadius = UDim.new(Store.get("espCorner") / 200, 0)
 	marker.glow.Enabled = inRange and style ~= "Box"
 	marker.line.Visible = inRange and Store.get("espFacing")
 	marker.bar.Visible = Store.get("espHealth")
 	if not inRange then return end
 
-	local share = math.clamp(health / math.max(maxHealth, 1), 0, 1)
+	local share = if health >= maxHealth then 1 else math.clamp(health / maxHealth, 0, 1)
 	marker.fill.Size = UDim2.fromScale(1, share)
 	marker.fill.BackgroundColor3 = Color3.fromHSV(share * 0.33, 0.85, 1)
 	marker.outline.Color = color
@@ -1836,6 +1843,9 @@ end
 
 local function refresh()
 	local wanted = {}
+	-- Distances are from you, not your camera
+	local _, _, myRoot = Hub.me()
+	local from = if myRoot then myRoot.Position else workspace.CurrentCamera.CFrame.Position
 
 	local function mark(key, model, other, name)
 		local humanoid, root = Targets.alive(model)
@@ -1851,7 +1861,7 @@ local function refresh()
 			marker = create(root, humanoid)
 			markers[key] = marker
 		end
-		update(marker, colorFor(other), name, root.Position, humanoid.Health, humanoid.MaxHealth)
+		update(marker, colorFor(other), name, (root.Position - from).Magnitude, humanoid.Health, humanoid.MaxHealth)
 	end
 
 	if Store.get("esp") then
