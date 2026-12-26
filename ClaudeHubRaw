@@ -3,15 +3,6 @@
 
 ---------------------------------------------------------------- SETTINGS: THE ONLY PART YOU NEED TO EDIT
 local Config = {
-	-- The hub always works in Studio. In live games it only turns on in games made by these users or groups:
-	Games = {
-		1908397744, -- wackyigotyourgirl
-		8354398, -- the group that owns The Car Expierence
-	},
-	-- And only for these people, by user ID:
-	People = { 1908397744 },
-	Everyone = false, -- true = every player in your games gets it
-
 	Title = "Claude Hub",
 	Logo = 89679542986455, -- image or decal ID
 	Background = 0, -- image or decal ID to show behind the menu. 0 = none. You can also pick one in Settings
@@ -5672,21 +5663,9 @@ end
 
 ---------------------------------------------------------------- ======== STARTING IT ALL UP
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
-
----------------------------------------------------------------- WHO GETS IT
-local function isAllowed()
-	if RunService:IsStudio() then return true end
-	local mine = Config.Everyone or table.find(Config.People, player.UserId) ~= nil
-	if not mine then return false end
-	if table.find(Config.Games, game.CreatorId) then return true end
-	warn(`[Claude Hub] To use the hub in this game, add {game.CreatorId} to Games at the top of the script.`)
-	return false
-end
-if not isAllowed() then return end
 
 -- These places run the script again every time you respawn, which would make a second hub
 if script:IsDescendantOf(playerGui) or (player.Character and script:IsDescendantOf(player.Character)) then
