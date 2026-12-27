@@ -2,6 +2,7 @@
 -- Running it again swaps the old hub for a new one. It also still works as a LocalScript in StarterPlayerScripts.
 --!nocheck
 
+
 -------- SETTINGS: THE ONLY PART YOU NEED TO EDIT
 local Config = {
 	Title = "Claude Hub",
@@ -12,42 +13,33 @@ local Config = {
 	Setup = [[]],
 }
 
+
 -------- THE REST RUNS ITSELF
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
-
 -- The hub is made of these parts. They load in this order, so each one can use the ones before it
-local Hub, Settings, Store, Boost, Targets, Motion, Theme, Icons, Ui, Esp, Input, Movement, Teleport, Lock, Watch, Aimbot, Freecam, Overlay, Window, Rows, Pages
+local Hub, Settings, Store, Boost, Targets, Motion, Theme, Icons, Ui, Esp, Input, Movement, Teleport, Lock, Watch, Aimbot, Freecam, Overlay, Window, Rows, Pages, Chat
 local make -- creates an object with these settings (see Ui)
 local parts = {}
-
--- What they're playing with right now: "KeyboardAndMouse", "Touch" or "Gamepad"
 local function using(kind) return UIS.PreferredInput.Name == kind end
-
 -- Short names: px(10, 20) is pixels, rel(0.5, 1) is a share of whatever it's inside
 local px, rel, v2, rgb, K = UDim2.fromOffset, UDim2.fromScale, Vector2.new, Color3.fromRGB, Enum.KeyCode
 
 -------- ======== HUB
 parts.Hub = function()
--- The few things every part of the hub shares.
-
 local Hub = {
 	player = Players.LocalPlayer,
-	gui = nil, -- the hub's ScreenGui
-	marks = nil, -- another one for circles and lines. It's under the game's, so they never cover your crosshair
+	gui = nil,
+	marks = nil,
 	config = nil,
-	world = nil, -- folder in Workspace for boxes, lines and markers
-	-- True when a point on the screen is under the menu. Set by Window
+	world = nil,
 	covers = function(_point) return false end,
-	-- Shows a pop-up. Set by Overlay
 	toast = function(_text, _icon) end,
 }
-
 local cleanups = {}
-
 -- Everything passed here (a connection, an instance or a function) is undone when the hub is removed
 function Hub.clean(item)
 	table.insert(cleanups, item)
@@ -59,16 +51,13 @@ function Hub.connect(signal, callback)
 	table.insert(cleanups, connection)
 end
 
--- Your character, humanoid and root part. Any of them can be missing
 function Hub.me()
 	local character = Hub.player.Character
 	if not character then return nil, nil, nil end
 	return character, character:FindFirstChildOfClass("Humanoid"), (character:FindFirstChild("HumanoidRootPart"))
 end
-
 -- With StreamingEnabled the map only loads around your character. This loads another part of it too, for a little while
 local loadedAt, loadedWhen, loading = Vector3.zero, 0, false
-
 function Hub.loadAround(place)
 	if loading or not workspace.StreamingEnabled then return end
 	if (place - loadedAt).Magnitude < 100 and os.clock() - loadedWhen < 3 then return end
@@ -84,7 +73,6 @@ function Hub.remove()
 	for index = #cleanups, 1, -1 do
 		local item = cleanups[index]
 		local kind = typeof(item)
-		-- One thing failing to clean up must not stop the rest
 		local ok, problem = pcall(function()
 			if kind == "function" then
 				item()
@@ -98,30 +86,29 @@ function Hub.remove()
 	end
 	table.clear(cleanups)
 end
-
 return Hub
 end
 
 -------- ======== SETTINGS
 parts.Settings = function()
 -- The pages are built from this list, so editing a line here changes it everywhere.
-
 local Settings = {}
-
 local function setting(item, extra)
 	for name, value in extra or {} do item[name] = value end
 	return item
 end
+
 local function toggle(id, default, name, about, extra)
 	return setting({ kind = "toggle", id = id, default = default, name = name, about = about }, extra)
 end
+
 local function slider(id, default, min, max, step, unit, name, about, extra)
 	return setting({ kind = "slider", id = id, default = default, min = min, max = max, step = step, unit = unit, name = name, about = about }, extra)
 end
+
 local function choice(id, default, name, about, options, extra)
 	return setting({ kind = "choice", id = id, default = default, name = name, about = about, options = options }, extra)
 end
-
 local teamCheck = {
 	kind = "toggle", id = "teamCheck", default = true, action = "teamCheck", name = "Team check",
 	about = "Leaves teammates out of ESP and automatic targeting",
@@ -134,7 +121,6 @@ local landGap = {
 	kind = "slider", id = "landGap", default = 3, min = 1, max = 50, step = 1, unit = "studs", name = "Gap",
 	about = "How far away from them you land",
 }
-
 Settings.pages = {
 	{ name = "Home", icon = "home", about = "", sections = { { items = { { kind = "custom", build = "home" } } } } },
 	{
@@ -147,6 +133,8 @@ Settings.pages = {
 			slider("tpStuds", 40, 1, 500, 5, "studs", "Distance in front", 'How far "In front" takes you'),
 			toggle("tpWalls", true, "Stop at walls", '"In front" stops before a wall instead of going through it'),
 			toggle("tpPreview", true, "Show where I'll land", "Marks the spot, or draws a box around the player"),
+			toggle("tpTween", false, "Tween", "Glides you there instead of jumping straight to it. Goes through walls"),
+			slider("tpSpeed", 200, 10, 2000, 10, "studs/s", "Tween speed", "How fast you glide", { needs = "tpTween" }),
 			toggle("tpTap", true, "Tap to teleport", "On phones, tapping the world teleports you"),
 		} },
 		{ name = "Teleporting to players", items = { landSide, landGap, teamCheck } },
@@ -338,6 +326,7 @@ Settings.pages = {
 		} },
 		{ name = "On screen", items = {
 			choice("chips", if using("Touch") then "Full" else "On", "Labels at the bottom", "Click one to turn it off, or right-click to close just the label. The x or the M key hides them all", { { "On", "What's on" }, { "Full", "Everything" }, { "Icons", "Just icons" }, { "Off", "Hidden" } }),
+			toggle("chatLog", false, "Chat log", "Every message, who said it and when. It logs even while it's hidden", { action = "chatLog", ownPopup = true }),
 			toggle("toasts", true, "Pop-ups", "Says what changed when you press a key"),
 		} },
 		{ name = "Your setup", items = { { kind = "custom", build = "setup" } } },
@@ -345,7 +334,6 @@ Settings.pages = {
 	},
 }
 -- The big on/off buttons on Home, and the status bar. `always` ones stay in the status bar while off
-
 Settings.quick = {
 	{ id = "teleport", icon = "map-pin", name = "Teleport", always = true },
 	{ id = "lockOn", icon = "crosshair", name = "Lock on", always = true },
@@ -359,8 +347,8 @@ Settings.quick = {
 	{ id = "noclip", icon = "brick-wall", name = "Walls" },
 	{ id = "esp", icon = "eye", name = "ESP", always = true },
 	{ id = "espNpcs", icon = "bot", name = "NPCs" },
+	{ id = "chatLog", icon = "chat", name = "Chat log", always = true },
 }
-
 -- key = keyboard, pad = controller. Leave them out for none. Change them in the Keys tab.
 Settings.actions = {
 	{ id = "hub", name = "Show or hide the hub", key = "H", pad = "DPadUp" },
@@ -383,9 +371,9 @@ Settings.actions = {
 	{ id = "watchNext", name = "Watch the next player", key = "RightBracket" },
 	{ id = "watchStop", name = "Stop watching", key = "N" },
 	{ id = "chips", name = "Hide or show the labels at the bottom", key = "M" },
+	{ id = "chatLog", name = "Chat log", key = "U" },
 	{ id = "remove", name = "Remove the hub until you rejoin", key = "PageUp" },
 }
-
 Settings.byId = {}
 for _, page in Settings.pages do
 	for _, section in page.sections do for _, item in section.items do if item.id then Settings.byId[item.id] = item end end end
@@ -395,43 +383,35 @@ for _, action in Settings.actions do
 	Settings.byId["pad:" .. action.id] = { kind = "key", name = action.name, default = action.pad or "" }
 end
 Settings.byId.blacklist = { kind = "people", name = "Blacklist", default = "" }
-
 return Settings
 end
 
 -------- ======== STORE
 parts.Store = function()
--- Holds the value of every setting and tells the rest of the hub when one changes.
 local HttpService = game:GetService("HttpService")
-
 local Store = {
-	spots = {}, -- saved spots for this place
+	spots = {},
 }
-
 local MAX_SPOTS = 30
-
 local values = {}
 local listeners = {}
 local watchers = {}
 local allSpots = {} -- by place ID
 local defaults = {}
 local PLACE = tostring(game.PlaceId)
-
--- Returns a value that's safe to use for this setting, or nil if it makes no sense
 local function check(id, value)
 	local item = Settings.byId[id]
 	if not item then return nil end
-
 	if item.kind == "toggle" then
 		return if type(value) == "boolean" then value else nil
 	elseif item.kind == "slider" then
 		if type(value) ~= "number" or value ~= value then return nil end
 		return math.clamp(math.round(value), item.min, item.max)
-	elseif item.kind == "image" then -- an asset ID, kept as text. "" = none
+	elseif item.kind == "image" then
 		return if type(value) == "string" and #value <= 19 and not string.find(value, "%D") then value else nil
-	elseif item.kind == "people" then -- user IDs, like "12,345"
+	elseif item.kind == "people" then
 		return if type(value) == "string" and not string.find(value, "[^%d,%-]") then value else nil
-	elseif item.kind == "color" then -- like "11182B"
+	elseif item.kind == "color" then
 		return if type(value) == "string" and string.match(value, "^%x%x%x%x%x%x$") then string.upper(value) else nil
 	elseif item.kind == "key" then
 		if type(value) ~= "string" then return nil end
@@ -454,7 +434,6 @@ local function checkSpot(spot)
 end
 
 function Store.get(id) return values[id] end
-
 -- quiet = the person can already see it change, so no pop-up is needed
 function Store.set(id, value, quiet)
 	local checked = check(id, value)
@@ -462,14 +441,12 @@ function Store.set(id, value, quiet)
 	values[id] = checked
 	for _, listener in listeners[id] or {} do
 		task.spawn(listener, checked)
-		-- A listener changed it again (fly can refuse to start), and that change has already told everyone
 		if values[id] ~= checked then return end
 	end
 	for _, watcher in watchers do task.spawn(watcher, id, checked, quiet == true) end
 end
 
 function Store.toggle(id, quiet) Store.set(id, not values[id], quiet) end
-
 function Store.next(id)
 	local options = Settings.byId[id].options
 	for index, option in options do
@@ -492,8 +469,6 @@ function Store.on(id, callback)
 end
 
 function Store.onAny(callback) table.insert(watchers, callback) end
-
--- How a value is shown to people: "On", "24 studs/s", "In front"...
 function Store.describe(id)
 	local item, value = Settings.byId[id], values[id]
 	if item.kind == "toggle" then
@@ -508,7 +483,6 @@ function Store.describe(id)
 end
 
 function Store.reset(only) for id, value in defaults do if not only or only(id) then Store.set(id, value, true) end end end
-
 function Store.addSpot(spot)
 	if #Store.spots >= MAX_SPOTS then return false end
 	table.insert(Store.spots, spot)
@@ -520,7 +494,6 @@ function Store.removeSpot(spot)
 	if index then table.remove(Store.spots, index) end
 end
 
--- A short text with your look, keys, numbers and saved spots. Goes in Setup at the top of the script to keep them
 function Store.exportCode()
 	local changed = {}
 	for id, value in values do if value ~= defaults[id] and not Settings.byId[id].session then changed[id] = value end end
@@ -534,7 +507,6 @@ local function read(code)
 	return if ok and type(data) == "table" and type(data.settings) == "table" then data else nil
 end
 
--- Changes everything to match a code. Your saved spots stay as they are
 function Store.importCode(code)
 	local data = read(code)
 	if not data then return false end
@@ -547,7 +519,6 @@ function Store.start(setup)
 		defaults[id] = item.default
 		values[id] = item.default
 	end
-
 	local data = read(setup)
 	if data then
 		for id, value in data.settings do
@@ -568,19 +539,14 @@ function Store.start(setup)
 	allSpots[PLACE] = allSpots[PLACE] or {}
 	Store.spots = allSpots[PLACE]
 end
-
 return Store
 end
 
 -------- ======== BOOST
 parts.Boost = function()
--- Performance switches. Each one changes things on your screen only, and puts them back when it's turned off.
 local Lighting = game:GetService("Lighting")
-
 local Boost = {}
-
-local BUDGET = 0.003 -- seconds of work per frame, so big maps don't freeze while changing over
-
+local BUDGET = 0.003
 local CHANGES = {
 	noParticles = {
 		{ class = "ParticleEmitter", property = "Enabled", value = false },
@@ -597,18 +563,14 @@ local CHANGES = {
 	},
 	noTextures = { { class = "Texture", property = "Transparency", value = 1 } },
 }
-
--- Quick presets: which switches each one turns on
 Boost.presets = {
 	{ name = "Off", on = {} },
 	{ name = "Balanced", on = { "noShadows", "noEffects" } },
 	{ name = "Max FPS", on = { "noShadows", "noEffects", "noParticles", "noMaterials", "noTextures" } },
 }
-
-local saved = {} -- original values, by setting
-local running = {} -- goes up on every switch, so an unfinished sweep knows to stop
+local saved = {}
+local running = {}
 local watching = {}
-
 local function lower(id, object)
 	for _, change in CHANGES[id] do
 		if not object:IsA(change.class) or object:IsA("Terrain") then continue end
@@ -682,7 +644,6 @@ function Boost.apply(name)
 end
 
 function Boost.onChange(callback) for id in CHANGES do Store.on(id, callback) end end
-
 function Boost.start()
 	local normalShadows = Lighting.GlobalShadows
 	for id in CHANGES do
@@ -710,20 +671,14 @@ function Boost.start()
 		if Store.get("noShadows") then Lighting.GlobalShadows = normalShadows end
 	end)
 end
-
 return Boost
 end
 
 -------- ======== TARGETS
 parts.Targets = function()
--- Everyone you could teleport to, watch or mark: players and NPCs.
-
 local Targets = {}
-
-local OFF_SCREEN = 1e6 -- people you can't see only get picked when nobody is on screen
-
+local OFF_SCREEN = 1e6
 local npcs = {}
-
 function Targets.alive(model)
 	if not model then return nil, nil end
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
@@ -732,14 +687,9 @@ function Targets.alive(model)
 	return humanoid, root
 end
 
--- In games with StreamingEnabled, people far away have no body on your screen, so there's nothing to go to
 function Targets.isLoaded(other) return other.Character ~= nil and other.Character:FindFirstChild("HumanoidRootPart") ~= nil end
-
 function Targets.isTeammate(other) return Hub.player.Team ~= nil and other.Team == Hub.player.Team end
-
 function Targets.isBlacklisted(other) return string.find("," .. Store.get("blacklist") .. ",", "," .. other.UserId .. ",", 1, true) ~= nil end
-
--- Puts someone on the blacklist, or takes them off it
 function Targets.blacklist(other)
 	local list, id = string.split(Store.get("blacklist"), ","), tostring(other.UserId)
 	local index = table.find(list, id)
@@ -749,18 +699,13 @@ function Targets.blacklist(other)
 	Hub.toast(other.DisplayName .. (if index then " is off the blacklist" else " is blacklisted"), "ban")
 end
 
--- True when this player should be left alone: they're blacklisted, or on your team with Team check on
 function Targets.isSkipped(other) return Targets.isBlacklisted(other) or (Store.get("teamCheck") and Targets.isTeammate(other)) end
-
--- Only tracked while something needs them, so big maps cost nothing otherwise
 local npcUsers = {}
 local npcConnections = {}
-
 function Targets.needNpcs(who, need)
 	npcUsers[who] = if need then true else nil
 	local needed = next(npcUsers) ~= nil
 	if needed == (#npcConnections > 0) then return end
-
 	if needed then
 		for _, humanoid in workspace:QueryDescendants("Humanoid") do npcs[humanoid] = true end
 		npcConnections[1] = workspace.DescendantAdded:Connect(function(object)
@@ -783,12 +728,10 @@ function Targets.npcModels()
 	return models
 end
 
--- Where your mouse is. Phones and controllers have no mouse, so they use the middle of the screen
 function Targets.aimPoint()
 	if using("KeyboardAndMouse") then return UIS:GetMouseLocation() end
 	return workspace.CurrentCamera.ViewportSize / 2
 end
-
 -- Runs `run(player, model)` for everyone you could pick. Leaves out teammates if Team check is on
 function Targets.each(npcsToo, run)
 	for _, other in Players:GetPlayers() do
@@ -802,7 +745,6 @@ function Targets.pick(byMouse, npcsToo)
 	local _, _, myRoot = Hub.me()
 	local from = if myRoot then myRoot.Position else camera.CFrame.Position
 	local aim = Targets.aimPoint()
-
 	local bestPlayer, bestModel, bestScore = nil, nil, math.huge
 	local function consider(player, model)
 		local _, root = Targets.alive(model)
@@ -814,7 +756,6 @@ function Targets.pick(byMouse, npcsToo)
 		end
 		if score < bestScore then bestPlayer, bestModel, bestScore = player, model, score end
 	end
-
 	Targets.each(npcsToo, consider)
 	return bestPlayer, bestModel
 end
@@ -825,21 +766,17 @@ function Targets.start()
 		for _, connection in npcConnections do connection:Disconnect() end
 	end)
 end
-
 return Targets
 end
 
 -------- ======== MOTION
 parts.Motion = function()
--- Every UI animation goes through here, so they all feel the same and can all be switched off.
-
 local Motion = {
-	enabled = true, -- the Animations setting
+	enabled = true,
 }
 
 local function info(seconds, style, direction) return TweenInfo.new(seconds, style, direction) end
 local Style, Direction = Enum.EasingStyle, Enum.EasingDirection
-
 local KINDS = {
 	press = info(0.08, Style.Quad, Direction.Out), release = info(0.28, Style.Back, Direction.Out),
 	hover = info(0.14, Style.Quad, Direction.Out), switch = info(0.2, Style.Quint, Direction.Out),
@@ -847,11 +784,8 @@ local KINDS = {
 	exit = info(0.16, Style.Quad, Direction.In), move = info(0.28, Style.Quint, Direction.Out),
 	fade = info(0.22, Style.Quad, Direction.Out),
 }
--- Things that move or resize. With reduced motion on, these jump straight to the end and only fades play
 local MOVEMENT = { Position = true, Size = true, Rotation = true, Scale = true, CFrame = true, PaddingTop = true }
-
 function Motion.reduced() return not Motion.enabled or GuiService.ReducedMotionEnabled end
-
 function Motion.to(object, kind, goals)
 	if Motion.reduced() then
 		local fades = {}
@@ -870,7 +804,6 @@ function Motion.to(object, kind, goals)
 	return tween
 end
 
--- Runs `after` once the animation has really finished. If something else took over, it doesn't run
 function Motion.andThen(tween, after)
 	if not tween then
 		after()
@@ -878,16 +811,12 @@ function Motion.andThen(tween, after)
 	end
 	tween.Completed:Once(function(state) if state == Enum.PlaybackState.Completed then after() end end)
 end
-
 return Motion
 end
 
 -------- ======== THEME
 parts.Theme = function()
--- Colours, corners and see-through. Everything painted here updates by itself when the look changes.
-
 local Theme = { colors = {} }
-
 local BACKGROUNDS = {
 	Midnight = { Window = rgb(17, 15, 24), Card = rgb(26, 23, 36), Field = rgb(41, 37, 55), Line = rgb(62, 57, 81) },
 	Black = { Window = rgb(7, 7, 8), Card = rgb(17, 17, 19), Field = rgb(32, 32, 36), Line = rgb(52, 52, 58) },
@@ -900,19 +829,15 @@ local ACCENTS = {
 }
 
 function Theme.accent(name) return (ACCENTS)[name] or Color3.fromHex(Store.get("accentColor")) end
-
 local function brightness(color) return 0.299 * color.R + 0.587 * color.G + 0.114 * color.B end
-
 local function pickColors()
 	local colors = Theme.colors
 	colors.Text, colors.Muted, colors.White = rgb(246, 244, 251), rgb(176, 171, 193), rgb(255, 255, 255)
 	local back = Color3.fromHex(Store.get("back"))
 	if Store.get("theme") == "Custom" then
-		-- Dark words on light colours. How light it looks, from 0 to 1:
 		local light = 0.21 * back.R ^ 2.2 + 0.72 * back.G ^ 2.2 + 0.07 * back.B ^ 2.2
 		if light > 0.19 then colors.Text = rgb(24, 21, 30) end
 		colors.Muted = colors.Text:Lerp(back, 0.15)
-		-- Cards and boxes are a shade closer to the words. In-between colours go the other way, so you can still read them
 		local toward = if light < 0.04 or light > 0.6 then colors.Text elseif light > 0.19 then colors.White else Color3.new()
 		colors.Window, colors.Card, colors.Field = back, back:Lerp(toward, 0.06), back:Lerp(toward, 0.14)
 		colors.Line = back:Lerp(toward, 0.26)
@@ -921,29 +846,23 @@ local function pickColors()
 	end
 	local accent = Theme.accent(Store.get("accent"))
 	colors.Accent = accent
-	colors.AccentSoft = colors.Card:Lerp(accent, 0.24) -- fill for things that are on
+	colors.AccentSoft = colors.Card:Lerp(accent, 0.24)
 	colors.AccentLine = colors.Card:Lerp(accent, 0.65)
 	colors.OnAccent = if brightness(accent) > 0.6 then rgb(22, 18, 24) else rgb(255, 255, 255)
 	colors.Hover = colors.Field:Lerp(colors.Text, 0.09)
 	colors.Bad = rgb(245, 105, 110)
 end
-
 local rainbow = {}
 for step = 0, 6 do table.insert(rainbow, ColorSequenceKeypoint.new(step / 6, Color3.fromHSV(step / 6, 1, 1))) end
 Theme.rainbow = ColorSequence.new(rainbow)
-
 local afterRepaint = {}
-
--- For the few things that can't use Theme.paint. Runs now, and whenever the colours change
 function Theme.follow(callback)
 	table.insert(afterRepaint, callback)
 	callback()
 end
-
 local painted = {}
 local corners = {}
-local clear = {} -- backgrounds that follow the see-through setting
-
+local clear = {}
 -- Theme.paint(frame, { BackgroundColor3 = "Card" }). `kind` animates it (see Motion)
 function Theme.paint(object, map, kind)
 	local known = painted[object]
@@ -964,7 +883,6 @@ function Theme.paint(object, map, kind)
 	end
 end
 
--- share: 1 = the rounded corners setting, 0.7 = a bit less, and so on
 function Theme.corner(parent, share)
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, Store.get("corner") * share)
@@ -973,7 +891,7 @@ function Theme.corner(parent, share)
 	corner.Destroying:Once(function() corners[corner] = nil end)
 end
 
-local function glass() -- PreferredTransparency is the player's own Roblox setting: 0 means "make backgrounds solid"
+local function glass()
 	return Store.get("glass") / 100 * GuiService.PreferredTransparency
 end
 
@@ -981,11 +899,8 @@ function Theme.seeThrough(object)
 	clear[object] = true
 	object.BackgroundTransparency = glass()
 end
-
--- With a background image, the cards let some of it through
 local cards = {}
 local function cardGlass() return if Store.get("image") == "" then 0 else 0.35 end
-
 function Theme.card(object)
 	cards[object] = true
 	object.BackgroundTransparency = cardGlass()
@@ -994,7 +909,6 @@ end
 
 function Theme.start()
 	pickColors()
-
 	local function repaint()
 		pickColors()
 		for object, map in painted do for property, token in map do (object)[property] = Theme.colors[token] end end
@@ -1002,14 +916,12 @@ function Theme.start()
 	end
 	for _, id in { "accent", "accentColor", "theme", "back" } do Store.on(id, repaint) end
 	Store.on("corner", function(radius) for corner, share in corners do corner.CornerRadius = UDim.new(0, radius * share) end end)
-
 	local function updateGlass() for object in clear do object.BackgroundTransparency = glass() end end
 	Store.on("glass", updateGlass)
 	Store.on("image", function() for object in cards do object.BackgroundTransparency = cardGlass() end end)
 	Hub.connect(GuiService:GetPropertyChangedSignal("PreferredTransparency"), updateGlass)
 	Store.follow("animations", function(on) Motion.enabled = on end)
 end
-
 return Theme
 end
 
@@ -1050,10 +962,9 @@ local ICONS = {
 	["crosshair"] = { 16898613044, 453, 869 },
 	["target"] = { 16898613869, 514, 771 },
 	["feather"] = { 16898613353, 771, 98 },
+	["chat"] = { 16898613613, 306, 869 },
 }
-
 local Icons = {}
-
 function Icons.set(image, name)
 	local icon = ICONS[name]
 	assert(icon, `no icon called "{name}"`)
@@ -1061,30 +972,22 @@ function Icons.set(image, name)
 	image.ImageRectSize = v2(48, 48)
 	image.ImageRectOffset = v2(icon[2], icon[3])
 end
-
 return Icons
 end
 
 -------- ======== UI
 parts.Ui = function()
--- The building blocks every page is made of: text, cards, rows, buttons, switches, sliders.
-
 local Ui = {}
-
--- Fingers need bigger targets than a mouse does
 Ui.touch = using("Touch")
 Ui.tap = if Ui.touch then 44 else 36
-Ui.boxHeight = if Ui.touch then 44 else 34 -- number and search boxes
-
+Ui.boxHeight = if Ui.touch then 44 else 34
 local CENTER = v2(0.5, 0.5)
 local FULL = rel(1, 1)
-
 -- Creates an instance. `Paint` sets colours by theme name, so they change with the theme. `Fill` is the same, just for the background
 make = function(class, properties)
 	local object = Instance.new(class)
 	if object:IsA("GuiObject") then
 		object.BorderSizePixel = 0
-		-- With no colour to fill it, it's see-through
 		if not properties.BackgroundColor3 and not properties.Fill and not (properties.Paint and properties.Paint.BackgroundColor3) then object.BackgroundTransparency = 1 end
 	end
 	for name, value in properties do if name ~= "Parent" and name ~= "Paint" and name ~= "Fill" then object[name] = value end end
@@ -1099,9 +1002,7 @@ local function merge(base, extra)
 	return base
 end
 
--- An invisible full-width frame that grows with what's inside it
 function Ui.stack(parent) return make("Frame", { Size = rel(1, 0), AutomaticSize = "Y", Parent = parent }) end
-
 local STYLES = {
 	huge = { Enum.Font.BuilderSansExtraBold, 24, "Text" }, title = { Enum.Font.BuilderSansBold, 17, "Text" },
 	label = { Enum.Font.BuilderSansBold, 15, "Text" }, body = { Enum.Font.BuilderSansMedium, 15, "Muted" },
@@ -1119,7 +1020,6 @@ function Ui.text(parent, style, text, extra)
 	)
 end
 
--- One line of text that ends in "..." when it doesn't fit
 function Ui.line(parent, style, text, size, extra)
 	return Ui.text(
 		parent,
@@ -1161,14 +1061,12 @@ function Ui.pad(parent, x, y)
 end
 
 function Ui.round(parent) make("UICorner", { CornerRadius = UDim.new(1, 0), Parent = parent }) end
-
 function Ui.stroke(parent, color, transparency)
 	return make("UIStroke", {
 		ApplyStrokeMode = "Border", Thickness = 1, Transparency = transparency or 0, Paint = { Color = color }, Parent = parent,
 	})
 end
 
--- A soft light in one corner of a card. x and y go from -0.5 (left, top) to 0.5 (right, bottom)
 function Ui.glow(parent, color, x, y, size, share, strength)
 	local power = strength or 0.42
 	local light = make("Frame", { Size = FULL, ZIndex = 0, BackgroundTransparency = 0, Parent = parent })
@@ -1214,8 +1112,6 @@ function Ui.avatar(parent, userId, size, extra)
 end
 
 function Ui.isPress(input) return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch end
-
--- Follows a press: `move` gets where the pointer is, and `done` where it was let go
 function Ui.track(input, move, done)
 	local touch = input.UserInputType == Enum.UserInputType.Touch
 	local moved, ended
@@ -1229,12 +1125,9 @@ function Ui.track(input, move, done)
 		done(finish.Position)
 	end)
 end
-
 local ring = make("Frame", { Size = UDim2.new(1, 6, 1, 6), Position = px(-3, -3) })
 make("UICorner", { CornerRadius = UDim.new(0, 12), Parent = ring })
 make("UIStroke", { Thickness = 3, Color = Color3.new(1, 1, 1), Parent = ring })
-
--- Calls `show` when the mouse or a controller moves on or off a button
 function Ui.onHover(button, show)
 	button.SelectionImageObject = ring
 	button.MouseEnter:Connect(function() show(true) end)
@@ -1243,7 +1136,6 @@ function Ui.onHover(button, show)
 	button.SelectionLost:Connect(function() show(false) end)
 end
 
--- Shrinks a little while held. `face` must be centred so it shrinks toward its middle
 function Ui.squish(button, face, amount)
 	local scale = make("UIScale", { Parent = face })
 	button.InputBegan:Connect(function(input) if Ui.isPress(input) then Motion.to(scale, "press", { Scale = amount or 0.94 }) end end)
@@ -1251,13 +1143,10 @@ function Ui.squish(button, face, amount)
 	button.InputEnded:Connect(function(input) if Ui.isPress(input) then release() end end)
 	button.MouseLeave:Connect(release)
 end
-
 local BUTTONS = {
 	normal = { fill = "Field", hover = "Hover", text = "Text" }, main = { fill = "Accent", hover = "Accent", text = "OnAccent" },
 	danger = { fill = "Field", hover = "Bad", text = "Text" },
 }
-
--- An invisible, full-size button with a drawn face inside it that can shrink without moving anything around it
 
 function Ui.button(parent, options
 )
@@ -1268,13 +1157,11 @@ function Ui.button(parent, options
 	local face = make("Frame", { AnchorPoint = CENTER, Position = rel(0.5, 0.5), Size = FULL, Fill = look.fill, Parent = hit })
 	Theme.corner(face, 0.8)
 	Ui.across(face, 7, { HorizontalAlignment = "Center" })
-
 	local icon = options.icon and Ui.icon(face, options.icon, 17, look.text)
 	local label = options.text
 		and Ui.text(face, "label", options.text, {
 			Size = UDim2.new(), AutomaticSize = "XY", TextWrapped = false, Paint = { TextColor3 = look.text },
 		})
-
 	local hovering = false
 	Ui.onHover(hit, function(on)
 		hovering = on
@@ -1282,7 +1169,6 @@ function Ui.button(parent, options
 	end)
 	Ui.squish(hit, face)
 	hit.Activated:Connect(options.onClick)
-
 	return {
 		hit = hit, face = face, label = label, icon = icon,
 		style = function(name)
@@ -1303,7 +1189,6 @@ function Ui.switch(parent)
 		AnchorPoint = v2(0, 0.5), Position = UDim2.new(0, 4, 0.5, 0), Size = px(18, 18), Fill = "Muted", Parent = track,
 	})
 	Ui.round(knob)
-
 	return function(on, instant)
 		local kind = if instant then nil else "switch"
 		Theme.paint(track, { BackgroundColor3 = if on then "Accent" else "Field" }, kind)
@@ -1319,9 +1204,7 @@ function Ui.switch(parent)
 		end
 	end
 end
-
 local KNOB = 18
-
 function Ui.slider(parent, item, onChange)
 	local min, max, step = item.min, item.max, item.step
 	local hit = make("TextButton", {
@@ -1339,7 +1222,6 @@ function Ui.slider(parent, item, onChange)
 	Ui.round(knob)
 	local light = Ui.shadow(knob, "Accent", 12, 0.6, 0)
 	local grow = make("UIScale", { Parent = knob })
-
 	local current = min
 	local function show(value)
 		current = value
@@ -1351,7 +1233,6 @@ function Ui.slider(parent, item, onChange)
 		value = math.clamp(math.round((value - min) / step) * step + min, min, max)
 		if value ~= current then onChange(value) end
 	end
-
 	local held, hovering = false, false
 	local function react()
 		Motion.to(grow, "hover", { Scale = if held then 1.25 elseif hovering then 1.1 else 1 })
@@ -1361,22 +1242,18 @@ function Ui.slider(parent, item, onChange)
 		hovering = on
 		react()
 	end)
-
 	hit.InputBegan:Connect(function(input)
 		if held or not Ui.isPress(input) then return end
 		local touch = input.UserInputType == Enum.UserInputType.Touch
 		local page = hit:FindFirstAncestorWhichIsA("ScrollingFrame")
 		local start = input.Position
-
 		local function grab(position)
 			held = true
 			if page then page.ScrollingEnabled = false end
 			react()
 			change(min + math.clamp((position.X - rail.AbsolutePosition.X) / rail.AbsoluteSize.X, 0, 1) * (max - min))
 		end
-		-- On a touch screen, wait to see if they're sliding sideways or just scrolling the page
 		if not touch then grab(start) end
-
 		Ui.track(input, function(at)
 			local offset = at - start
 			if held or (math.abs(offset.X) > 8 and math.abs(offset.X) > math.abs(offset.Y)) then grab(at) end
@@ -1387,8 +1264,6 @@ function Ui.slider(parent, item, onChange)
 			react()
 		end)
 	end)
-
-	-- With a controller or arrow keys, left and right change the value
 	hit.NextSelectionLeft, hit.NextSelectionRight = hit, hit
 	local nudge
 	hit.SelectionGained:Connect(function()
@@ -1407,17 +1282,14 @@ function Ui.slider(parent, item, onChange)
 	end
 	hit.SelectionLost:Connect(letGo)
 	hit.Destroying:Once(letGo)
-
 	return show
 end
 
--- A row of options with a highlight that slides to the picked one. Returns a function that picks one
 function Ui.choice(parent, options, onPick)
 	local holder = make("Frame", { Size = UDim2.new(1, 0, 0, Ui.tap), Fill = "Field", Parent = parent })
 	Theme.corner(holder, 0.8)
 	local pill = make("Frame", { Fill = "Accent", Parent = holder })
 	Theme.corner(pill, 0.6)
-
 	local labels = {}
 	for index, option in options do
 		local button = make("TextButton", {
@@ -1431,7 +1303,6 @@ function Ui.choice(parent, options, onPick)
 		end)
 		button.Activated:Connect(function() onPick(option[1]) end)
 	end
-
 	local columns, current = #options, nil
 	local function placeOf(index, inset) return UDim2.new(((index - 1) % columns) / columns, inset, 0, (index - 1) // columns * Ui.tap + inset) end
 	local function arrange()
@@ -1446,7 +1317,6 @@ function Ui.choice(parent, options, onPick)
 	end
 	arrange()
 	holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-		-- Compare against its own height, so the menu's size setting doesn't matter
 		local width = holder.AbsoluteSize.X / math.max(holder.AbsoluteSize.Y, 1) * holder.Size.Y.Offset
 		local wanted = if #options > 3 and width < 110 * #options then math.ceil(#options / 2) else #options
 		if width > 0 and wanted ~= columns then
@@ -1454,7 +1324,6 @@ function Ui.choice(parent, options, onPick)
 			arrange()
 		end
 	end)
-
 	return function(value, instant)
 		current = nil
 		for index, option in options do
@@ -1521,7 +1390,6 @@ function Ui.row(card, clickable)
 		})
 	end
 	card:SetAttribute("HasRows", true)
-
 	local frame = make(if clickable then "TextButton" else "Frame", { Size = rel(1, 0), AutomaticSize = "Y", Parent = card })
 	local back = make("Frame", {
 		Size = UDim2.new(1, -8, 1, -8), Position = px(4, 4), BackgroundTransparency = 1, ZIndex = 0, Fill = "Field", Parent = frame,
@@ -1529,7 +1397,6 @@ function Ui.row(card, clickable)
 	Theme.corner(back, 0.8)
 	local body = make("Frame", { Size = rel(1, 0), AutomaticSize = "Y", Parent = frame })
 	Ui.pad(body, 14, 11)
-
 	if clickable then
 		frame.Text, frame.AutoButtonColor = "", false
 		Ui.onHover(frame, function(on) Motion.to(back, "hover", { BackgroundTransparency = if on then 0.55 else 1 }) end)
@@ -1537,7 +1404,6 @@ function Ui.row(card, clickable)
 	return { frame = frame, body = body, back = back }
 end
 
--- Name and description, stacked. Grows to fill whatever room the row has left
 function Ui.words(parent, name, about)
 	local column = make("Frame", { Size = UDim2.new(), AutomaticSize = "Y", Parent = parent })
 	make("UIFlexItem", { FlexMode = Enum.UIFlexMode.Fill, Parent = column })
@@ -1548,23 +1414,14 @@ function Ui.words(parent, name, about)
 end
 
 function Ui.usingPad() return using("Gamepad") end
-
--- Runs when someone switches between keyboard, controller and touch
 function Ui.onInputChange(callback) Hub.connect(UIS:GetPropertyChangedSignal("PreferredInput"), callback) end
-
--- Puts the controller's selection on the first thing inside `object`
 function Ui.select(object) if Ui.usingPad() then GuiService:Select(object) end end
-
 return Ui
 end
 
 -------- ======== ESP
 parts.Esp = function()
--- Marks players (and NPCs) through walls. Roblox draws and moves the markers itself;
--- this only updates the text and colours a few times a second, so it stays cheap in busy games.
-
 local Esp = {}
-
 local UPDATE_EVERY = 0.1
 local FACING_LENGTH = 6
 -- Pixels around the box for the words and the health bar. Roblox doesn't draw what's outside a marker's own area
@@ -1572,7 +1429,6 @@ local ROOM_X, ROOM_Y = 260, 48
 local NPC_COLOR = rgb(255, 170, 60)
 local NO_TEAM = rgb(255, 255, 255)
 local FRIEND, ENEMY = rgb(80, 255, 120), rgb(255, 80, 80)
-
 local function label(parent, y, above)
 	local text = make("TextLabel", {
 		AnchorPoint = v2(0.5, if above then 1 else 0), Position = UDim2.new(0.5, 0, if above then 0 else 1, y),
@@ -1597,21 +1453,17 @@ local function create(root, humanoid)
 	local fill = make("Frame", {
 		AnchorPoint = v2(0, 1), Position = rel(0, 1), Size = rel(1, 1), BackgroundTransparency = 0, Parent = bar,
 	})
-
 	local marker = {
 		root = root, gui = gui, box = box, corner = corner, outline = outline, bar = bar, fill = fill, name = label(body, -4, true),
 		info = label(body, 4, false), line = nil, glow = nil,
 	}
-
-	-- Measure the character so the box fits any body
 	local head = root.Parent and (root.Parent:FindFirstChild("Head"))
 	local top = if head then head.Position.Y + head.Size.Y / 2 - root.Position.Y else 2.2
 	local bottom = root.Size.Y / 2 + humanoid.HipHeight + (if humanoid.RigType == Enum.HumanoidRigType.R6 then 2 else 0)
 	local height = math.max(top + bottom, 2) + 0.4
-	gui.Size = UDim2.new(height * 0.68, ROOM_X, height, ROOM_Y) -- for a BillboardGui, scale means studs
+	gui.Size = UDim2.new(height * 0.68, ROOM_X, height, ROOM_Y)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, (top - bottom) / 2, 0)
 	gui.Adornee = root
-
 	marker.line = make("LineHandleAdornment", {
 		Adornee = root, Length = FACING_LENGTH, Thickness = 3, AlwaysOnTop = true, ZIndex = 1, Parent = Hub.world,
 	})
@@ -1627,9 +1479,7 @@ local function destroy(marker)
 	if marker.line then marker.line:Destroy() end
 	if marker.glow then marker.glow:Destroy() end
 end
-
-local markers = {} -- by Player, or by Model for NPCs
-
+local markers = {}
 local function colorFor(other)
 	if not other then return NPC_COLOR end
 	local mode = Store.get("espColor")
@@ -1641,9 +1491,8 @@ end
 
 local function update(marker, color, name, distance, health, maxHealth)
 	local range = Store.get("espRange")
-	local inRange = range == 10000 or distance <= range -- 10000 means no limit
+	local inRange = range == 10000 or distance <= range
 	marker.gui.Enabled = inRange
-
 	local style = Store.get("espStyle")
 	marker.box.Visible = style ~= "Glow"
 	marker.corner.CornerRadius = UDim.new(Store.get("espCorner") / 200, 0)
@@ -1651,7 +1500,6 @@ local function update(marker, color, name, distance, health, maxHealth)
 	marker.line.Visible = inRange and Store.get("espFacing")
 	marker.bar.Visible = Store.get("espHealth")
 	if not inRange then return end
-
 	local share = if health >= maxHealth then 1 else math.clamp(health / maxHealth, 0, 1)
 	marker.fill.Size = rel(1, share)
 	marker.fill.BackgroundColor3 = Color3.fromHSV(share * 0.33, 0.85, 1)
@@ -1659,7 +1507,6 @@ local function update(marker, color, name, distance, health, maxHealth)
 	marker.name.TextColor3, marker.info.TextColor3 = color, color
 	marker.line.Color3 = color
 	marker.glow.FillColor, marker.glow.OutlineColor = color, color
-
 	marker.name.Text = if Store.get("espNames") then name else ""
 	local facts = {}
 	if Store.get("espHealth") then table.insert(facts, math.ceil(health) .. " HP") end
@@ -1669,17 +1516,14 @@ end
 
 local function refresh()
 	local wanted = {}
-	-- Distances are from you, not your camera
 	local _, _, myRoot = Hub.me()
 	local from = if myRoot then myRoot.Position else workspace.CurrentCamera.CFrame.Position
-
 	local function mark(key, model, other, name)
 		local humanoid, root = Targets.alive(model)
 		if not humanoid or not root then return end
 		wanted[key] = true
-
 		local marker = markers[key]
-		if marker and marker.root ~= root then -- respawned
+		if marker and marker.root ~= root then
 			destroy(marker)
 			marker = nil
 		end
@@ -1689,14 +1533,12 @@ local function refresh()
 		end
 		update(marker, colorFor(other), name, (root.Position - from).Magnitude, humanoid.Health, humanoid.MaxHealth)
 	end
-
 	if Store.get("esp") then
 		for _, other in Players:GetPlayers() do
 			if other ~= Hub.player and not Targets.isSkipped(other) then mark(other, other.Character, other, other.DisplayName) end
 		end
 		if Store.get("espNpcs") then for _, model in Targets.npcModels() do mark(model, model, nil, model.Name) end end
 	end
-
 	for key, marker in markers do
 		if not wanted[key] then
 			destroy(marker)
@@ -1713,7 +1555,6 @@ function Esp.start()
 	updateNeeds()
 	Store.on("esp", updateNeeds)
 	Store.on("espNpcs", updateNeeds)
-
 	local since = 0
 	Hub.connect(RunService.Heartbeat, function(dt)
 		since += dt
@@ -1726,25 +1567,16 @@ function Esp.start()
 		table.clear(markers)
 	end)
 end
-
 return Esp
 end
 
 -------- ======== INPUT
 parts.Input = function()
--- Keys and controller buttons. Each action is registered with Input.bind and can be changed in the Keys tab.
-
 local Input = {}
-
 local actions = {}
 local capturing = nil
-
--- Keys that would get in the way of moving, chatting or the Roblox menu
 local TAKEN = { W = true, A = true, S = true, D = true, Space = true, Slash = true, Escape = true, F9 = true, Tab = true }
-
 function Input.bind(id, run) actions[id] = run end
-
--- "LeftBracket" -> "[", "PageUp" -> "Page Up", "" -> "None"
 function Input.label(name)
 	if name == "" then return "None" end
 	local typed = UIS:GetStringForKeyCode((Enum.KeyCode)[name])
@@ -1758,8 +1590,6 @@ function Input.keyFor(action)
 	return Store.get((if gamepad then "pad:" else "key:") .. action)
 end
 
--- The next key pressed goes to `done`: a key name, "" to clear it, or nil if they changed their mind
--- (with true after it if they did that by clicking)
 function Input.capture(pad, done)
 	Input.cancelCapture()
 	capturing = { pad = pad, done = done }
@@ -1772,14 +1602,12 @@ function Input.cancelCapture(clicked)
 end
 
 function Input.isTaken(name) return TAKEN[name] == true end
-
 local function isPad(input) return string.sub(input.UserInputType.Name, 1, 7) == "Gamepad" end
-
 local function finishCapture(input)
 	local waiting = capturing
 	local key = input.KeyCode
 	if key.Value == 0 or key == K.Escape then
-		Input.cancelCapture(key.Value == 0) -- clicked somewhere else, or backed out
+		Input.cancelCapture(key.Value == 0)
 	elseif key == K.Backspace or key == K.Delete then
 		capturing = nil
 		waiting.done("")
@@ -1796,12 +1624,10 @@ function Input.start()
 			return
 		end
 		if processed or input.KeyCode.Value == 0 then return end
-
 		local pad = isPad(input)
 		local prefix = if pad then "pad:" else "key:"
 		for _, action in Settings.actions do
 			if Store.get(prefix .. action.id) ~= input.KeyCode.Name then continue end
-			-- While a controller is moving around the menu, its buttons belong to the menu
 			if pad and GuiService.SelectedObject and action.id ~= "hub" then continue end
 			local run = actions[action.id]
 			if run then task.spawn(run) end
@@ -1809,39 +1635,30 @@ function Input.start()
 	end)
 	Hub.clean(function() capturing = nil end)
 end
-
 return Input
 end
 
 -------- ======== MOVEMENT
 parts.Movement = function()
--- Walk speed, jumping, auto rotate, walking through walls, and flying.
-
 local Movement = {
-	-- Held down by the on-screen buttons on phones
 	upHeld = false, downHeld = false,
-	-- True while Lock on is moving you along with someone
 	following = false,
-	-- True while Free cam has your controls
+	tweening = false,
 	paused = false,
 }
 
--- Holds one humanoid property at our value, and remembers what the game wanted so it can be put back
 local function holder(property)
 	local target, theirs, ours
 	local self = {}
-
 	function self.release()
 		if target and target.Parent then target[property] = theirs end
 		target = nil
 	end
-
 	function self.hold(humanoid, value)
 		if humanoid ~= target then
 			self.release()
 			target, theirs = humanoid, (humanoid)[property]
 		else
-			-- The game changed it since last time (sprinting, for example), so that's the new value to go back to
 			local now = target[property]
 			local changed = if type(now) == "number" then math.abs(now - ours) > 0.01 else now ~= ours
 			if changed then theirs = now end
@@ -1849,15 +1666,31 @@ local function holder(property)
 		ours = value
 		target[property] = value
 	end
-
 	return self
 end
+-- Following someone through a car would sit you in it, so sitting is off while you're locked on or tweening
+local standing = nil
+function Movement.sitNormally()
+	local held = standing
+	standing = nil
+	if held and held.humanoid.Parent then held.humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated, held.could) end
+end
 
+function Movement.neverSit(humanoid)
+	if standing and standing.humanoid == humanoid then return end
+	standing = { humanoid = humanoid, could = humanoid:GetStateEnabled(Enum.HumanoidStateType.Seated) }
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
+end
+-- Moves every part of you and not just your body, because loose arms (ragdolls, floppy arms) would get left behind
+function Movement.place(root, goal, speed)
+	local character = root.Parent
+	character:PivotTo(goal * root.CFrame:ToObjectSpace(character:GetPivot()))
+	root.AssemblyLinearVelocity = speed or Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+end
 local walkSpeed, jumpPower, jumpHeight, turning = holder("WalkSpeed"), holder("JumpPower"), holder("JumpHeight"), holder("AutoRotate")
-
 local spinner = nil
 local spinnerPoint = nil
-
 local function stopSpinning()
 	turning.release()
 	if spinner then spinner:Destroy() end
@@ -1881,9 +1714,7 @@ local function spin(humanoid, root)
 	turning.hold(humanoid, false);
 	(spinner).AngularVelocity = Vector3.new(0, math.rad(Store.get("spin")), 0)
 end
-
-local ghosts = {} -- parts we made pass through things
-
+local ghosts = {}
 local function passThroughWalls(character)
 	for _, part in character:GetDescendants() do
 		if part:IsA("BasePart") and part.CanCollide then
@@ -1897,9 +1728,7 @@ local function becomeSolid()
 	for part in ghosts do part.CanCollide = true end
 	table.clear(ghosts)
 end
-
 local flight = nil
-
 local function land()
 	local current = flight
 	if not current then return end
@@ -1918,17 +1747,14 @@ local function takeOff()
 	if not character or not humanoid or not root or humanoid.Health <= 0 then return "Wait until you've spawned" end
 	if humanoid.SeatPart then return "Get out of your seat first" end
 	if root.Anchored then return "Your character is locked in place" end
-
 	local point = Instance.new("Attachment")
 	point.Name = "ClaudeHubFly"
 	point.Parent = root
-
 	local push = Instance.new("LinearVelocity")
 	push.Attachment0 = point
 	push.MaxForce = math.huge
 	push.VectorVelocity = Vector3.zero
 	push.Parent = point
-
 	local face = Instance.new("AlignOrientation")
 	face.Mode = Enum.OrientationAlignmentMode.OneAttachment
 	face.Attachment0 = point
@@ -1936,7 +1762,6 @@ local function takeOff()
 	face.Responsiveness = 30
 	face.CFrame = root.CFrame.Rotation
 	face.Parent = point
-
 	humanoid.PlatformStand = true
 	flight = {
 		character = character, humanoid = humanoid, root = root, point = point, push = push, face = face,
@@ -1946,10 +1771,8 @@ local function takeOff()
 end
 
 local function held(key) return if UIS:IsKeyDown(key) then 1 else 0 end
-
 local function steering(humanoid, right)
 	if UIS:GetFocusedTextBox() then return 0, 0, 0 end
-	-- MoveDirection comes from the game's own controls, so keyboard, controller and thumbstick all work
 	local move = humanoid.MoveDirection
 	local forward, sideways = move:Dot(Vector3.yAxis:Cross(right)), move:Dot(right)
 	if move.Magnitude < 0.01 then
@@ -1964,7 +1787,7 @@ local function steering(humanoid, right)
 end
 
 local function steer(current, dt)
-	if Movement.paused then -- hover, facing the same way
+	if Movement.paused or Movement.tweening then
 		current.speed = current.speed:Lerp(Vector3.zero, 1 - math.exp(-dt * 8))
 		current.push.VectorVelocity = current.speed
 		return
@@ -1976,18 +1799,15 @@ local function steer(current, dt)
 		local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
 		look = (ray.Origin + ray.Direction * 1000 - current.root.Position).Unit
 	end
-
 	local top = camera.CFrame.UpVector
 	if Store.get("flyLevel") then
 		local flat = look * Vector3.new(1, 0, 1)
 		look = if flat.Magnitude > 0.01 then flat.Unit else Vector3.yAxis:Cross(right)
 		top = Vector3.yAxis
 	end
-
 	local forward, sideways, lift = steering(current.humanoid, right)
 	local direction = look * forward + right * sideways + Vector3.yAxis * lift
 	if direction.Magnitude > 1 then direction = direction.Unit end
-
 	local glide = Store.get("flyGlide") / 100
 	local rate = 1.2 + 40 * (1 - glide) ^ 3
 	current.speed = current.speed:Lerp(direction * Store.get("flySpeed"), 1 - math.exp(-dt * rate))
@@ -2014,13 +1834,11 @@ function Movement.start()
 		jumpPower.release()
 		jumpHeight.release()
 	end)
-
 	Hub.connect(Hub.player.CharacterRemoving, function()
 		Store.set("fly", false, true)
 		stopSpinning()
 		table.clear(ghosts)
 	end)
-
 	local lastJump = 0
 	Hub.connect(UIS.JumpRequest, function()
 		local _, humanoid = Hub.me()
@@ -2028,11 +1846,9 @@ function Movement.start()
 		lastJump = os.clock()
 		humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
 	end)
-
 	Hub.connect(RunService.PreSimulation, function(dt)
 		local character, humanoid, root = Hub.me()
 		if not character or not humanoid or not root then return end
-
 		if flight then
 			if flight.root.Parent and humanoid.Health > 0 then
 				steer(flight, dt)
@@ -2040,7 +1856,6 @@ function Movement.start()
 				Store.set("fly", false, true)
 			end
 		end
-
 		if Store.get("speedOn") then walkSpeed.hold(humanoid, Store.get("speed")) end
 		if Store.get("jumpOn") then
 			local height = Store.get("jump")
@@ -2051,20 +1866,17 @@ function Movement.start()
 				jumpHeight.hold(humanoid, height)
 			end
 		end
-
-		if Store.get("spinOn") and not flight and not Movement.following and not humanoid.SeatPart then
+		if Store.get("spinOn") and not flight and not Movement.following and not Movement.tweening and not humanoid.SeatPart then
 			spin(humanoid, root)
 		elseif spinner then
 			stopSpinning()
 		end
-
-		if Store.get("noclip") or Movement.following or (flight and Store.get("flyWalls")) then
+		if Store.get("noclip") or Movement.following or Movement.tweening or (flight and Store.get("flyWalls")) then
 			passThroughWalls(character)
 		elseif next(ghosts) then
 			becomeSolid()
 		end
 	end)
-
 	Hub.clean(function()
 		land()
 		walkSpeed.release()
@@ -2074,28 +1886,21 @@ function Movement.start()
 		becomeSolid()
 	end)
 end
-
 return Movement
 end
 
 -------- ======== TELEPORT
 parts.Teleport = function()
--- Teleporting: working out where you'd land, showing it, and going there.
-
 local Teleport = {
-	aiming = false, -- true while the aimbot is aiming, so the landing marker stays off your crosshair
-	hovered = nil, -- the player under the mouse in the Players tab, so we can point them out
-	-- Set by Lock: who to teleport to instead of the usual target, and how to stop following someone
+	aiming = false,
+	hovered = nil,
 	lockedOn = function() return nil end, letGo = function() end,
 }
-
-local ANGLE_WEIGHT = 4 -- 0 = always the closest person, higher = favours who you're looking at
-local STICKINESS = 0.85 -- lower = holds on to the current target longer (1 = off)
-local FAR_AWAY = 250 -- studs. Past this, the area is loaded before you arrive
+local ANGLE_WEIGHT = 4
+local STICKINESS = 0.85
+local FAR_AWAY = 250
 local MAX_STEPS_BACK = 20
 local GOLD = rgb(255, 214, 82)
-
--- How high the root part sits above the ground when standing
 local function standHeight(humanoid, root)
 	local legs = if humanoid.RigType == Enum.HumanoidRigType.R6 then 2 else 0
 	return root.Size.Y / 2 + humanoid.HipHeight + legs
@@ -2106,20 +1911,14 @@ local function myParts()
 	if not root or root.Anchored then return nil, nil end
 	return humanoid, root
 end
-
 local lastTarget = nil
-
--- The player (or NPC) closest to your mouse, or without Mouse assist, the one you're most likely looking at
 local function pickTarget(from)
 	if Store.get("tpAssist") then
 		local _, model = Targets.pick(true, Store.get("tpMode") == "Any")
 		local _, root = Targets.alive(model)
 		return root
 	end
-
-	-- Flat camera direction. Still works when looking straight down
 	local ahead = Vector3.yAxis:Cross(workspace.CurrentCamera.CFrame.RightVector).Unit
-
 	local best, bestScore = nil, math.huge
 	local function consider(model)
 		local _, root = Targets.alive(model)
@@ -2127,12 +1926,10 @@ local function pickTarget(from)
 		local offset = root.Position - from
 		local flat = offset * Vector3.new(1, 0, 1)
 		local angle = if flat.Magnitude > 0.01 then math.acos(math.clamp(flat.Unit:Dot(ahead), -1, 1)) else 0
-		-- Lowest score wins: distance, made worse the further off to the side they are
 		local score = offset.Magnitude * (1 + ANGLE_WEIGHT * angle / math.pi)
 		if root == lastTarget then score *= STICKINESS end
 		if score < bestScore then best, bestScore = root, score end
 	end
-
 	Targets.each(Store.get("tpMode") == "Any", function(_, model) consider(model) end)
 	lastTarget = best
 	return best
@@ -2142,17 +1939,14 @@ function Teleport.beside(target)
 	local gap = Store.get("landGap")
 	local side = Store.get("landSide")
 	if side == "Above" then return target.Position + Vector3.yAxis * (gap + 4) end
-	-- Only their left/right turn matters, or someone lying down would send you into the floor
 	local look = target.CFrame.LookVector * Vector3.new(1, 0, 1)
 	look = if look.Magnitude > 0.05 then look.Unit else Vector3.zAxis
 	return target.Position + look * (if side == "Front" then gap else -gap)
 end
-
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 rayParams.RespectCanCollide = true
 local paramsAge = 0
-
 local function refreshRayParams()
 	if os.clock() - paramsAge < 0.25 then return end
 	paramsAge = os.clock()
@@ -2161,11 +1955,9 @@ local function refreshRayParams()
 	rayParams.FilterDescendantsInstances = ignore
 end
 
--- Where your root part should go to stand at a point the mouse hit
 local function standAt(hit, height)
 	if hit.Normal.Y > 0.6 then return hit.Position + Vector3.yAxis * height end
-	if hit.Normal.Y < -0.6 then return hit.Position - Vector3.yAxis * 3 end -- a ceiling: hang below it
-	-- A wall: stand next to it, not inside it, and on the floor if there's one just below
+	if hit.Normal.Y < -0.6 then return hit.Position - Vector3.yAxis * 3 end
 	local spot = hit.Position + hit.Normal * 2
 	local floor = workspace:Raycast(spot, Vector3.yAxis * -height, rayParams)
 	return if floor then floor.Position + Vector3.yAxis * height else spot
@@ -2175,7 +1967,6 @@ local function plan(screenPoint)
 	local humanoid, root = myParts()
 	if not humanoid or not root then return nil end
 	refreshRayParams()
-
 	local locked = Teleport.lockedOn()
 	if locked then return { place = Teleport.beside(locked), target = locked } end
 	local mode = Store.get("tpMode")
@@ -2196,10 +1987,8 @@ local function plan(screenPoint)
 	local target = pickTarget(root.Position)
 	return if target then { place = Teleport.beside(target), target = target } else nil
 end
-
-local trail = {} -- where you were before each teleport
+local trail = {}
 local anchor
-
 local function ripple(place)
 	if Motion.reduced() then return end
 	local spot = anchor:Clone()
@@ -2213,14 +2002,41 @@ local function ripple(place)
 	Motion.to(ring, "open", { Radius = 7, InnerRadius = 6.8, Transparency = 1 })
 	task.delay(0.5, function() spot:Destroy() end)
 end
+local trip = 0
+function Teleport.stop()
+	trip += 1
+	if not Movement.tweening then return end
+	Movement.tweening = false
+	Movement.sitNormally()
+end
 
-local function go(place, turnTo, forget)
+local function tween(humanoid, root, spot, loaded)
+	trip += 1
+	Movement.tweening = true
+	Movement.neverSit(humanoid)
+	local mine, from = trip, root.CFrame
+	local length = math.max((spot().Position - from.Position).Magnitude, 1)
+	local done = 0
+	repeat
+		done = math.min(done + RunService.PreSimulation:Wait() * Store.get("tpSpeed") / length, 1)
+		if mine ~= trip then return false end
+		if not root:IsDescendantOf(workspace) or root.Anchored or humanoid.Health <= 0 or humanoid.SeatPart then
+			Teleport.stop()
+			return false
+		end
+		Movement.place(root, from:Lerp(spot(), (1 - math.cos(math.pi * done)) / 2))
+	until done == 1 and loaded()
+	Teleport.stop()
+	return true
+end
+
+local function go(place, turnTo, forget, target)
 	local humanoid, root = myParts()
 	if not humanoid or not root then
 		Hub.toast("You can't teleport right now", "warning")
 		return false
 	end
-
+	Teleport.stop()
 	if humanoid.SeatPart then
 		humanoid.Sit = false
 		local deadline = os.clock() + 0.5
@@ -2228,26 +2044,30 @@ local function go(place, turnTo, forget)
 			task.wait()
 		until not humanoid.SeatPart or os.clock() > deadline
 	end
-	if workspace.StreamingEnabled and (place - root.Position).Magnitude > FAR_AWAY then
-		Hub.toast("Loading that area...", "map-pin")
-		pcall(Hub.player.RequestStreamAroundAsync, Hub.player, place, 2)
-	end
-	local character = root.Parent
-	if not character or not character.Parent then return false end
-
 	if not forget then
 		table.insert(trail, root.CFrame)
 		if #trail > MAX_STEPS_BACK then table.remove(trail, 1) end
 	end
-
-	local goal = CFrame.new(place) * root.CFrame.Rotation
-	if turnTo then
-		local flat = Vector3.new(turnTo.X, place.Y, turnTo.Z)
-		if (flat - place).Magnitude > 0.1 then goal = CFrame.lookAt(place, flat) end
+	local facing = root.CFrame.Rotation
+	local function spot()
+		if target and target.Parent then place, turnTo = Teleport.beside(target), target.Position end
+		local flat = turnTo and Vector3.new(turnTo.X, place.Y, turnTo.Z)
+		return if flat and (flat - place).Magnitude > 0.1 then CFrame.lookAt(place, flat) else CFrame.new(place) * facing
 	end
-	character:PivotTo(goal * root.CFrame:ToObjectSpace(character:GetPivot()))
-	root.AssemblyLinearVelocity = Vector3.zero
-	root.AssemblyAngularVelocity = Vector3.zero
+	local loading = workspace.StreamingEnabled and (place - root.Position).Magnitude > FAR_AWAY
+	local function load()
+		pcall(Hub.player.RequestStreamAroundAsync, Hub.player, place, 2)
+		loading = false
+	end
+	if Store.get("tpTween") then
+		if loading then task.spawn(load) end
+		if not tween(humanoid, root, spot, function() return not loading end) then return false end
+	elseif loading then
+		Hub.toast("Loading that area...", "map-pin")
+		load()
+	end
+	if not root:IsDescendantOf(workspace) then return false end
+	Movement.place(root, spot())
 	ripple(place - Vector3.yAxis * (standHeight(humanoid, root) - 0.1))
 	return true
 end
@@ -2268,13 +2088,12 @@ function Teleport.now(screenPoint)
 		return
 	end
 	Teleport.letGo()
-	go(result.place, result.target and result.target.Position)
+	go(result.place, nil, false, result.target)
 end
 
--- Goes to a player or an NPC's model. Returns whether you got there
 function Teleport.arrive(other, model)
 	local _, target = Targets.alive(if other then other.Character else model)
-	if target then return go(Teleport.beside(target), target.Position) end
+	if target then return go(Teleport.beside(target), nil, false, target) end
 	if other then
 		Hub.toast(
 			if Targets.isLoaded(other) then `Wait for {other.DisplayName} to respawn` else `{other.DisplayName} is too far away or hasn't spawned`,
@@ -2313,7 +2132,6 @@ function Teleport.saveSpot(name)
 	return saved
 end
 
--- Your coordinates, like "10.0, 3.0, -25.5"
 function Teleport.where()
 	local _, _, root = Hub.me()
 	return if root then string.format("%.1f, %.1f, %.1f", root.Position.X, root.Position.Y, root.Position.Z) else "..."
@@ -2343,7 +2161,6 @@ local function startPreview()
 		Adornee = anchor, CFrame = CFrame.new(0, 2.6, 0), Size = Vector3.new(4, 5, 2), Transparency = 0.8,
 		Paint = { Color3 = "Accent" }, Parent = anchor,
 	})
-
 	local box = make("SelectionBox", {
 		Color3 = GOLD, LineThickness = 0.06, SurfaceColor3 = GOLD, SurfaceTransparency = 0.93, Parent = Hub.world,
 	})
@@ -2357,17 +2174,13 @@ local function startPreview()
 	})
 	Ui.round(tagText)
 	Ui.pad(tagText, 10, 0)
-
 	local showing = false
 	Hub.connect(RunService.RenderStepped, function(dt)
 		local result = nil
-		-- (Not while Lock on is moving you: its circle already shows who you're with)
 		if Store.get("teleport") and Store.get("tpPreview") and not Movement.following and not Teleport.aiming then
 			local tapping = Store.get("tpMode") == "Mouse" and using("Touch")
 			if not tapping then result = plan() end
 		end
-
-		-- A name you're pointing at in the Players tab beats whoever you're looking at
 		local target = result and result.target
 		local picked = Teleport.hovered
 		if picked then
@@ -2380,7 +2193,6 @@ local function startPreview()
 			local key = Input.keyFor("teleport")
 			tagText.Text = if picked or key == "" or Ui.touch then "Teleport here" else `Teleport [{Input.label(key)}]`
 		end
-
 		local show = result ~= nil and target == nil
 		ring.Visible, disc.Visible, ghost.Visible = show, show, show
 		if result and show then
@@ -2398,63 +2210,35 @@ end
 
 function Teleport.start()
 	startPreview()
+	Hub.clean(Teleport.stop)
 	Store.follow("tpMode", function(mode) Targets.needNpcs("teleport", mode == "Any") end)
-
 	Hub.connect(UIS.TouchTapInWorld, function(point, processed)
 		if processed or not Store.get("teleport") or not Store.get("tpTap") then return end
 		if using("Touch") then Teleport.now(point) end
 	end)
 end
-
 return Teleport
 end
 
 -------- ======== LOCK
 parts.Lock = function()
--- Lock on: picks one person, teleports you to them and keeps you with them until you let go.
--- A thin circle shows who you'd pick, and a bold spinning one shows who you're locked on to.
-
 local Lock = { target = nil }
-
-local PICK_EVERY = 0.1 -- seconds between checks for who the thin circle goes on
+local PICK_EVERY = 0.1
 local CIRCLE_STUDS = 7.6
 local COLORS = { Red = rgb(255, 72, 72), Gold = rgb(255, 214, 82) }
-
 local listeners = {}
-
 function Lock.onChange(callback) table.insert(listeners, callback) end
-
 local function announce() for _, listener in listeners do task.spawn(listener, Lock.target) end end
-
 local function alive(target) return Targets.alive(if target.player then target.player.Character else target.model) end
-
 local function say(text) if Store.get("toasts") then Hub.toast(text, "crosshair") end end
-
 local function pick()
 	local player, model = Targets.pick(Store.get("lockPick") == "Mouse", Store.get("lockNpcs"))
 	if not model then return nil end
 	return { player = player, model = model, name = if player then player.DisplayName else model.Name }
 end
-
-local wanted = nil -- picked by name in the Players tab
+local wanted = nil
 local attempt = 0
 local arriving = false
-
--- Following someone through a car would sit you in it, so sitting is off while you're locked on
-local standing = nil
-
-local function sitNormally()
-	local held = standing
-	standing = nil
-	if held and held.humanoid.Parent then held.humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated, held.could) end
-end
-
-local function neverSit(humanoid)
-	if standing and standing.humanoid == humanoid then return end
-	standing = { humanoid = humanoid, could = humanoid:GetStateEnabled(Enum.HumanoidStateType.Seated) }
-	humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
-end
-
 local function begin(target)
 	attempt += 1
 	local mine = attempt
@@ -2465,7 +2249,6 @@ local function begin(target)
 		if Store.get("lockStick") then Store.set("fly", false, true) end
 		announce()
 	end
-
 	local arrived = Teleport.arrive(target.player, target.model)
 	if mine ~= attempt then return end
 	arriving = false
@@ -2478,15 +2261,15 @@ end
 
 local function letGo()
 	attempt += 1
+	if arriving then Teleport.stop() end
 	arriving = false
 	local target = Lock.target
 	Lock.target = nil
 	Movement.following = false
-	sitNormally()
+	Movement.sitNormally()
 	if target then announce() end
 end
 
--- Locks on to one player, or lets go if you're already locked on to them
 function Lock.player(other)
 	local now = Lock.target
 	if now and now.player == other then
@@ -2506,7 +2289,6 @@ local function follow()
 	Movement.following = false
 	local target = Lock.target
 	if not target or arriving then return end
-
 	local theirHumanoid, theirRoot = alive(target)
 	if not theirHumanoid or not theirRoot then
 		local model = if target.player then target.player.Character else target.model
@@ -2516,27 +2298,23 @@ local function follow()
 			say(target.name .. (if died then " died" else " is gone"))
 			Store.set("lockOn", false, true)
 		end
-		return -- otherwise, wait for them to respawn or come back into range
+		return
 	end
-
 	local _, humanoid, root = Hub.me()
 	if not Store.get("lockStick") or not humanoid or not root or root.Anchored or humanoid.Health <= 0 then return end
-	Movement.following = true -- passes through things, so you can't get shoved around or fling anyone
-	neverSit(humanoid)
+	Movement.following = true
+	Movement.neverSit(humanoid)
 	if humanoid.SeatPart then
 		humanoid.Sit = false
 		return
 	end
-
 	local place = Teleport.beside(theirRoot)
 	local goal = CFrame.new(place) * root.CFrame.Rotation
 	if Store.get("lockFace") then
 		local flat = Vector3.new(theirRoot.Position.X, place.Y, theirRoot.Position.Z)
 		if (flat - place).Magnitude > 0.1 then goal = CFrame.lookAt(place, flat) end
 	end
-	root.CFrame = goal
-	root.AssemblyLinearVelocity = theirRoot.AssemblyLinearVelocity -- moving together looks smooth even in a fast car
-	root.AssemblyAngularVelocity = Vector3.zero
+	Movement.place(root, goal, theirRoot.AssemblyLinearVelocity)
 end
 
 function Lock.makeCircle(bold)
@@ -2548,9 +2326,7 @@ function Lock.makeCircle(bold)
 		return make("UIStroke", { Thickness = thickness, Transparency = transparency, Color = Color3.new(1, 1, 1), Parent = frame })
 	end
 	if not bold then return { holder = holder, scale = scale, rings = { ring(2, 0.25) }, spin = nil, tag = nil } end
-
 	local thin, thick = ring(2, 0.5), ring(5, 0)
-	-- Hides two parts of the thick ring, which leaves two arcs that can spin around
 	local spin = make("UIGradient", {
 		Transparency = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, 0),
@@ -2575,7 +2351,6 @@ function Lock.paintCircle(circle, color)
 	for _, ring in circle.rings do ring.Color = color end
 	if not circle.tag then return end
 	circle.tag.BackgroundColor3 = color
-	-- Dark words on light colours, light words on dark ones
 	local bright = color.R * 0.3 + color.G * 0.59 + color.B * 0.11 > 0.62
 	circle.tag.TextColor3 = if bright then rgb(30, 22, 8) else Color3.new(1, 1, 1)
 end
@@ -2595,7 +2370,6 @@ local function place(circle, root)
 	circle.holder.Size = px(size, size)
 	circle.holder.Position = px(point.X - offset.X, point.Y - offset.Y)
 	circle.holder.Visible = true
-	-- The name goes under the circle, or above it when there's no room
 	if circle.tag then
 		local above = point.Y + size / 2 > view.Y - 80
 		circle.tag.AnchorPoint = v2(0.5, if above then 1 else 0)
@@ -2605,25 +2379,21 @@ end
 
 local function startCircles()
 	local thin, bold = Lock.makeCircle(false), Lock.makeCircle(true)
-
 	local function recolor() Lock.paintCircle(bold, (COLORS)[Store.get("lockColor")] or Theme.colors.Accent) end
 	for _, id in { "lockColor", "accent", "accentColor" } do Store.on(id, recolor) end
 	recolor()
-
 	Lock.onChange(function(target)
 		if not target then return end
 		recolor()
 		bold.scale.Scale = 1.7
 		Motion.to(bold.scale, "open", { Scale = 1 })
 	end)
-
 	local next = nil
 	local since = math.huge
 	Hub.connect(RunService.RenderStepped, function(dt)
 		since += dt
 		local update = since >= PICK_EVERY
 		if update then since = 0 end
-
 		local target = Lock.target
 		if target then
 			place(thin, nil)
@@ -2644,7 +2414,6 @@ end
 function Lock.start()
 	startCircles()
 	Store.follow("lockNpcs", function(on) Targets.needNpcs("lock", on) end)
-
 	Store.on("lockOn", function(on)
 		if not on then
 			letGo()
@@ -2659,18 +2428,14 @@ function Lock.start()
 			Store.set("lockOn", false, true)
 		end
 	end)
-
-	-- Doing something that moves you somewhere else lets go of them
 	Teleport.letGo = function() if Lock.target and Store.get("lockStick") then Store.set("lockOn", false, true) end end
 	Store.on("fly", function(on) if on then Teleport.letGo() end end)
-	-- When you're not following them around, your Teleport key takes you to them
 	Teleport.lockedOn = function()
 		local target = Lock.target
 		if not target or Store.get("lockStick") then return nil end
 		local _, root = alive(target)
 		return root
 	end
-
 	Hub.connect(Players.PlayerRemoving, function(other)
 		local target = Lock.target
 		if target and target.player == other then
@@ -2685,28 +2450,20 @@ function Lock.start()
 	Hub.connect(RunService.PreSimulation, follow)
 	Hub.clean(letGo)
 end
-
 return Lock
 end
 
 -------- ======== WATCH
 parts.Watch = function()
--- Spectating: points your camera at someone else and follows them through respawns.
-
 local Watch = { target = nil }
-
 local STEP_NAME = "ClaudeHubWatch"
 local listeners = {}
 local normalType = Enum.CameraType.Custom
 local lastSeen = 0
-local places = {} -- where everyone was last time they were on your screen
-
-local LOST_AFTER = 10 -- seconds without a body on your screen before giving up on someone
-
+local places = {}
+local LOST_AFTER = 10
 function Watch.onChange(callback) table.insert(listeners, callback) end
-
 local function announce() for _, listener in listeners do task.spawn(listener, Watch.target) end end
-
 local function follow()
 	local target = Watch.target
 	if not target then return end
@@ -2717,15 +2474,12 @@ local function follow()
 		Hub.toast(`Couldn't find {target.DisplayName}`, "eye")
 		return
 	end
-	-- Keeps them, and the map around them, loaded however far they go
 	if places[target] then Hub.loadAround(places[target]) end
 	local humanoid, root = Targets.alive(target.Character)
-	if not humanoid or not root then return end -- respawning
-
+	if not humanoid or not root then return end
 	local camera = workspace.CurrentCamera
 	if camera.CameraSubject ~= humanoid then camera.CameraSubject = humanoid end
 	if camera.CameraType == Enum.CameraType.Scriptable then
-		-- The game is moving the camera itself. Sit behind them instead, after it's done
 		local behind = root.Position - root.CFrame.LookVector * 14 + Vector3.yAxis * 6
 		camera.CFrame = CFrame.lookAt(behind, root.Position + Vector3.yAxis * 1.5)
 	end
@@ -2755,7 +2509,7 @@ function Watch.start(other)
 		Hub.toast(`Finding {other.DisplayName}...`, "eye")
 	end
 	lastSeen = os.clock()
-	Store.set("freecam", false, true) -- only one of them can have the camera
+	Store.set("freecam", false, true)
 	if not Watch.target then
 		normalType = workspace.CurrentCamera.CameraType
 		RunService:BindToRenderStep(STEP_NAME, Enum.RenderPriority.Last.Value, follow)
@@ -2764,7 +2518,6 @@ function Watch.start(other)
 	announce()
 end
 
--- by = 1 for the next player, -1 for the one before
 function Watch.step(by)
 	local others = {}
 	for _, other in Players:GetPlayers() do
@@ -2799,24 +2552,17 @@ function Watch.setup()
 	end)
 	Hub.clean(Watch.stop)
 end
-
 return Watch
 end
 
 -------- ======== AIMBOT
 parts.Aimbot = function()
--- Aimbot: turns your camera until whoever is closest to your mouse is right under it.
-
 local Aimbot = {}
-
 local STEP_NAME = "ClaudeHubAimbot"
 local KEEP = 1.4 -- how far past the circle someone can get before it lets go of them
 local PARTS = { Head = { "Head" }, Body = { "HumanoidRootPart" }, Near = { "Head", "HumanoidRootPart" } }
-
-local target = nil -- { player, model, name, waiting }
-local steered = nil -- which way we turned the camera last frame
-
--- True while you're holding the button that makes it aim
+local target = nil
+local steered = nil
 local function wanted()
 	local when, input = Store.get("aimWhen"), UIS.PreferredInput
 	if when == "Always" or input == Enum.PreferredInput.Touch then return true end
@@ -2825,17 +2571,13 @@ local function wanted()
 	end
 	return UIS:IsMouseButtonPressed(if when == "Hold" then Enum.UserInputType.MouseButton2 else Enum.UserInputType.MouseButton1)
 end
-
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 rayParams.RespectCanCollide = true
-
--- True when there's no wall between you and a spot on them
 local function canHit(spot, model)
 	local character, humanoid, root = Hub.me()
 	if not Store.get("aimWalls") or not root then return true end
 	local ignore = { Hub.world, model, character }
-	-- The car you're sitting in isn't a wall
 	local car = humanoid and humanoid.SeatPart and humanoid.SeatPart:FindFirstAncestorOfClass("Model")
 	if car then table.insert(ignore, car) end
 	rayParams.FilterDescendantsInstances = ignore
@@ -2843,12 +2585,10 @@ local function canHit(spot, model)
 	return workspace:Raycast(from, spot - from, rayParams) == nil
 end
 
--- The spot on someone to aim at. nil if they're dead, further than `reach` pixels from your mouse, or behind a wall
 local function spotOn(model, mouse, reach)
 	local _, root = Targets.alive(model)
 	if not root then return nil end
 	local camera = workspace.CurrentCamera
-	-- Someone between the camera and your character can't be lined up by turning
 	local nearest = (camera.CFrame.Position - camera.Focus.Position).Magnitude * 1.1
 	local best = nil
 	for _, name in PARTS[Store.get("aimPart")] do
@@ -2872,7 +2612,6 @@ local function find(mouse, reach)
 	return best, bestSpot
 end
 
--- Keeps the target you have, or finds a new one. Returns the spot to aim at
 local function choose(mouse, reach)
 	if target and target.player and Targets.isSkipped(target.player) then target = nil end
 	if target then
@@ -2883,7 +2622,6 @@ local function choose(mouse, reach)
 			target.waiting = false
 			return spot
 		end
-		-- With "Reset when they die" off, it waits for them to come back instead of picking someone else
 		if player and player.Parent and not Store.get("aimReset") then
 			if not Targets.alive(target.model) then target.waiting = true end
 			if target.waiting then return nil end
@@ -2894,7 +2632,6 @@ local function choose(mouse, reach)
 	return spot
 end
 
--- What the camera turns around: your character, or itself if the game is moving it some other way
 local function pivotOf(camera)
 	local place, center = camera.CFrame, camera.Focus.Position
 	local away = center - place.Position
@@ -2907,23 +2644,19 @@ local function face(camera, look)
 	camera.CFrame = CFrame.lookAlong(center - look * distance, look)
 end
 
--- Turns the camera so `spot` moves to where your mouse is
 local function turnTo(camera, spot, mouse, dt)
 	local _, distance = pivotOf(camera)
 	local aim, to = camera:ViewportPointToRay(mouse.X, mouse.Y).Direction, spot - camera.CFrame.Position
 	local axis, angle = aim:Cross(to), aim:Angle(to)
 	steered = camera.CFrame.LookVector
 	if axis.Magnitude < 1e-5 then return end
-	-- In third person the camera swings sideways as it turns, so it has to turn a bit further
 	angle /= 1 - math.min(distance / to.Magnitude, 0.75)
 	local smooth = Store.get("aimSmooth") / 100
 	local share = if smooth == 0 then 1 else 1 - math.exp(-dt * (2 + 58 * (1 - smooth) ^ 2))
 	steered = (CFrame.fromAxisAngle(axis.Unit, angle * share) * steered).Unit
 	face(camera, steered)
 end
-
 local ring, marker, line, cross
-
 local function hide()
 	target, steered, Teleport.aiming, cross.Visible = nil, nil, false, false
 	ring.holder.Visible, marker.holder.Visible, line.Visible = false, false, false
@@ -2937,7 +2670,6 @@ local function draw(camera, spot, mouse, reach, dt)
 		else Theme.colors.Accent
 	local offset = GuiService:GetGuiInset() + Hub.gui.AbsolutePosition
 	local from = mouse - offset
-
 	ring.holder.Visible = Store.get("aimRing")
 	ring.holder.Position, ring.holder.Size = px(from.X, from.Y), px(reach * 2, reach * 2)
 	Lock.paintCircle(ring, color)
@@ -2945,7 +2677,6 @@ local function draw(camera, spot, mouse, reach, dt)
 	local size = Store.get("aimCross")
 	cross.Visible = size > 0
 	cross.Position, cross.Size = px(from.X, from.Y), px(size, size)
-
 	local humanoid = target and Targets.alive(target.model)
 	marker.holder.Visible, line.Visible = false, false
 	if not spot or not humanoid then return end
@@ -2955,7 +2686,6 @@ local function draw(camera, spot, mouse, reach, dt)
 	marker.tag.Text = `{target.name}  |  {math.ceil(humanoid.Health)} HP`
 	Lock.paintCircle(marker, color)
 	if not Motion.reduced() then marker.spin.Rotation = (marker.spin.Rotation + dt * 240) % 360 end
-
 	local gap = at - from
 	line.Visible = Store.get("aimLine")
 	line.BackgroundColor3 = color
@@ -2965,7 +2695,6 @@ end
 
 local function step(dt)
 	local camera, mouse = workspace.CurrentCamera, Targets.aimPoint()
-	-- Free cam and Watch have the camera to themselves, and the menu needs your mouse
 	if Store.get("freecam") or Watch.target or Hub.covers(mouse) then
 		hide()
 		return
@@ -2974,7 +2703,6 @@ local function step(dt)
 	local spot = nil
 	Teleport.aiming = wanted()
 	if Teleport.aiming then
-		-- Car cameras (and ones the game moves) go back every frame, so carry on from where we left it
 		local subject = camera.CameraSubject
 		if steered and (camera.CameraType == Enum.CameraType.Scriptable or (subject and subject:IsA("VehicleSeat"))) then face(camera, steered) end
 		steered = nil
@@ -2995,8 +2723,6 @@ function Aimbot.start()
 	ring, marker = Lock.makeCircle(false), Lock.makeCircle(true)
 	marker.holder.Size = px(44, 44)
 	line = make("Frame", { AnchorPoint = v2(0.5, 0.5), BackgroundTransparency = 0.25, Visible = false, ZIndex = 0, Parent = Hub.marks })
-
-	-- White with a dark edge, so it shows up on anything. Unlike the rest, it goes on top of the game's screens
 	cross = make("Frame", { AnchorPoint = v2(0.5, 0.5), Visible = false, ZIndex = 5, Parent = Hub.gui })
 	for _, bar in { { 0.5, 0, 0, 0.32 }, { 0.5, 1, 0, 0.32 }, { 0, 0.5, 0.32, 0 }, { 1, 0.5, 0.32, 0 }, { 0.5, 0.5, 0, 0 } } do
 		local x, y, width, height = table.unpack(bar)
@@ -3006,56 +2732,42 @@ function Aimbot.start()
 		})
 		make("UIStroke", { Thickness = 1, Transparency = 0.2, Parent = piece })
 	end
-
 	local function update()
 		local on = Store.get("aimbot")
 		Targets.needNpcs("aimbot", on and Store.get("aimNpcs"))
 		RunService:UnbindFromRenderStep(STEP_NAME)
 		hide()
-		-- Just after the game has moved the camera
 		if on then RunService:BindToRenderStep(STEP_NAME, Enum.RenderPriority.Camera.Value + 1, step) end
 	end
 	Store.on("aimbot", update)
 	Store.on("aimNpcs", update)
 	Hub.clean(function() RunService:UnbindFromRenderStep(STEP_NAME) end)
 end
-
 return Aimbot
 end
 
 -------- ======== FREE CAM
 parts.Freecam = function()
--- Free cam: flies the camera around on its own while your character stays where it is.
 local ContextActionService = game:GetService("ContextActionService")
-
 local GameSettings = UserSettings():GetService("UserGameSettings")
-
 local Freecam = {}
-
 local CONTROLS_STEP, CAMERA_STEP, KEYS_ACTION = "ClaudeHubFreecamControls", "ClaudeHubFreecam", "ClaudeHubFreecamKeys"
-local STEEPEST = math.rad(89) -- how far up or down you can look
--- How far the camera turns per pixel, or per second with a stick. The mouse one matches Roblox's own camera
+local STEEPEST = math.rad(89)
 local MOUSE_TURN = v2(1, 0.77) * math.rad(0.5)
 local TOUCH_TURN = v2(1, 0.66) * math.rad(1)
 local STICK_TURN = v2(1, 0.77) * math.rad(160)
 local STICK_DEADZONE = 0.15
-local FASTER = 3 -- while holding Shift
+local FASTER = 3
 local WHEEL = 1.15
-
--- The keys the game doesn't get to see, so your character (or car) doesn't react to them
 local KEYS =
 	{ K.W, K.A, K.S, K.D, K.Up, K.Down, K.Space, K.LeftControl, K.LeftShift, K.ButtonL2, Enum.UserInputType.MouseButton2 }
-
 local position, speed = Vector3.zero, Vector3.zero
 local pitch, yaw = 0, 0
-
-local borrowed = nil -- the camera, and what it was like before
-
+local borrowed = nil
 local function giveBack()
 	local was = borrowed
 	borrowed = nil
 	if not was or not was.camera.Parent then return end
-	-- If you respawned while you were out, it's still following your old body
 	local _, humanoid = Hub.me()
 	local subject = was.camera.CameraSubject
 	if humanoid and not (subject and subject:IsDescendantOf(workspace)) then was.camera.CameraSubject = humanoid end
@@ -3076,12 +2788,9 @@ local function borrow(camera)
 	borrowed.ours = Store.get("freecamView")
 	camera.CameraType, camera.FieldOfView = Enum.CameraType.Scriptable, borrowed.ours
 end
-
--- In first person (and shift lock) your character turns with the camera, but shouldn't turn with this one
 local turnsWith = nil
 -- In first person the game also hides your body. From out here you should be able to see it
 local hidden = {}
-
 local function showBody()
 	local character = Hub.player.Character
 	for _, part in if character then character:GetDescendants() else {} do
@@ -3096,15 +2805,12 @@ local function hideBody()
 	for part, amount in hidden do part.LocalTransparencyModifier = amount end
 	table.clear(hidden)
 end
-
 local looking, mouseLocked = false, false
-local finger = nil -- the touch that's turning the camera
+local finger = nil
 local dragged = Vector2.zero
-
 local function onKey(_, state, input)
 	local down = state ~= Enum.UserInputState.End and state ~= Enum.UserInputState.Cancel
 	if input.UserInputType == Enum.UserInputType.MouseButton2 then looking = down end
-	-- The game does get to hear you let go, or a key you were already holding would stay stuck down
 	return if down then Enum.ContextActionResult.Sink else Enum.ContextActionResult.Pass
 end
 
@@ -3116,7 +2822,6 @@ end
 local function turning(dt)
 	local turn = dragged * TOUCH_TURN
 	dragged = Vector2.zero
-
 	looking = looking and UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
 	if looking then
 		UIS.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
@@ -3125,8 +2830,6 @@ local function turning(dt)
 	else
 		freeMouse()
 	end
-
-	-- (While a controller is moving around the menu, its sticks belong to the menu)
 	if using("Gamepad") and not GuiService.SelectedObject then
 		for _, input in UIS:GetGamepadState(Enum.UserInputType.Gamepad1) do
 			if input.KeyCode ~= K.Thumbstick2 then continue end
@@ -3134,11 +2837,9 @@ local function turning(dt)
 			if push.Magnitude > STICK_DEADZONE then turn += push * push.Magnitude * STICK_TURN * dt end
 		end
 	end
-	-- Zoomed in, the same turn looks much bigger, so it gets smaller
 	return turn * Store.get("freecamTurn") / 100 * Store.get("freecamView") / 70
 end
 
--- Phones: the corner with the thumbstick is for moving, everywhere else is for looking
 local function onThumbstick(point)
 	local touchGui = Hub.gui.Parent and Hub.gui.Parent:FindFirstChild("TouchGui")
 	if not touchGui then return false end
@@ -3151,10 +2852,7 @@ local function onThumbstick(point)
 	end
 	return false
 end
-
-local push, jumping = Vector3.zero, false -- from a thumbstick and the jump button
-
--- Runs right after the game's own controls. Notes what they said, then keeps your character still
+local push, jumping = Vector3.zero, false
 local function takeControls()
 	local _, humanoid = Hub.me()
 	push, jumping = Vector3.zero, false
@@ -3190,33 +2888,27 @@ local function moveCamera(dt)
 	dt = math.min(dt, 0.1)
 	local camera = workspace.CurrentCamera
 	borrow(camera)
-
 	local turn = turning(dt)
 	yaw -= turn.X
 	pitch = math.clamp(pitch - turn.Y, -STEEPEST, STEEPEST)
 	local facing = CFrame.fromOrientation(pitch, yaw, 0)
-
-	-- Ease toward the new speed, the same way Fly does
 	local rate = 1.2 + 40 * (1 - Store.get("freecamGlide") / 100) ^ 3
 	speed = speed:Lerp(steering(facing.LookVector, facing.RightVector), 1 - math.exp(-dt * rate))
 	position += speed * dt
-
 	local place = facing + position
 	camera.CFrame, camera.Focus = place, place
 	Hub.loadAround(position)
 end
 
 local function say(text) if Store.get("toasts") then Hub.toast(text, "camera") end end
-
 local function begin()
 	if borrowed then return end
-	Watch.stop() -- only one of them can have the camera
+	Watch.stop()
 	local camera = workspace.CurrentCamera
 	position, speed = camera.CFrame.Position, Vector3.zero
 	pitch, yaw = camera.CFrame:ToOrientation()
 	looking = UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
 	finger, dragged = nil, Vector2.zero
-
 	borrow(camera)
 	showBody()
 	turnsWith = GameSettings.RotationType
@@ -3226,7 +2918,6 @@ local function begin()
 	RunService:BindToRenderStep(CONTROLS_STEP, Enum.RenderPriority.Input.Value + 1, takeControls)
 	-- Last, so a game that moves the camera itself doesn't win
 	RunService:BindToRenderStep(CAMERA_STEP, Enum.RenderPriority.Last.Value, moveCamera)
-
 	local input = UIS.PreferredInput.Name
 	say("Free cam on" .. (if input == "KeyboardAndMouse" then ". Hold right-click to look" elseif input == "Touch" then ". Drag to look" else ""))
 end
@@ -3252,7 +2943,6 @@ function Freecam.start()
 			say("Free cam off")
 		end
 	end)
-
 	Hub.connect(UIS.InputBegan, function(input, processed)
 		if not borrowed or finger or processed or input.UserInputType ~= Enum.UserInputType.Touch then return end
 		if not onThumbstick(input.Position) then finger = input end
@@ -3270,23 +2960,16 @@ function Freecam.start()
 	Hub.connect(UIS.InputEnded, function(input) if input == finger then finger = nil end end)
 	Hub.clean(finish)
 end
-
 return Freecam
 end
 
 -------- ======== OVERLAY
 parts.Overlay = function()
--- Everything on screen outside the menu: pop-ups, the status bar, the watching bar,
--- the FPS counter, and the up/down buttons for flying on a phone.
-
 local Overlay = {}
-
 local TOAST_SECONDS = 2.2
 local MAX_TOASTS = 3
-
 local toasts = {}
 local toastHolder
-
 local function dismiss(toast)
 	local index = table.find(toasts, toast)
 	if not index then return end
@@ -3294,7 +2977,6 @@ local function dismiss(toast)
 	Motion.andThen(Motion.to(toast.scale, "exit", { Scale = 0 }), function() toast.face:Destroy() end)
 end
 
--- Pop-ups with the same key replace each other, so tapping a switch quickly doesn't pile them up
 function Overlay.toast(text, icon, key)
 	for _, toast in toasts do
 		if key and toast.key == key then
@@ -3306,7 +2988,6 @@ function Overlay.toast(text, icon, key)
 		end
 	end
 	if #toasts >= MAX_TOASTS then dismiss(toasts[1]) end
-
 	local face = make("Frame", { Size = px(0, 40), AutomaticSize = "X", Fill = "Card", Parent = toastHolder })
 	Theme.corner(face, 1)
 	Ui.stroke(face, "AccentLine", 0.3)
@@ -3317,7 +2998,6 @@ function Overlay.toast(text, icon, key)
 	local label = Ui.text(face, "label", text, { Size = UDim2.new(), AutomaticSize = "XY", TextWrapped = false })
 	local scale = make("UIScale", { Scale = 0.6, Parent = face })
 	Motion.to(scale, "enter", { Scale = 1 })
-
 	local toast = { face = face, label = label, scale = scale, expires = os.clock() + TOAST_SECONDS, key = key }
 	table.insert(toasts, toast)
 	task.spawn(function()
@@ -3331,7 +3011,6 @@ local function startToasts()
 		AnchorPoint = v2(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8), Size = px(320, 0), ZIndex = 50, Parent = Hub.gui,
 	})
 	Ui.list(toastHolder, 6, { HorizontalAlignment = "Center" })
-	-- On an upright phone, pop-ups go under the FPS counter instead of over it
 	local function place()
 		local under = Hub.gui.AbsoluteSize.X < 560 and (Store.get("fpsCounter") or Store.get("coords"))
 		toastHolder.Position = UDim2.new(0.5, 0, 0, if under then 46 else 8)
@@ -3340,7 +3019,6 @@ local function startToasts()
 	Store.on("coords", place)
 	Hub.connect(Hub.gui:GetPropertyChangedSignal("AbsoluteSize"), place)
 	Hub.toast = function(text, icon) Overlay.toast(text, icon) end
-
 	local icons = {}
 	for _, quick in Settings.quick do icons[quick.id] = quick.icon end
 	Store.onAny(function(id, _, quiet)
@@ -3350,8 +3028,6 @@ local function startToasts()
 		Overlay.toast(`{item.name}: {Store.describe(id)}`, icons[id] or "settings", id)
 	end)
 end
-
--- Hides the labels at the bottom, or brings them back the way they were
 local shownAs = nil
 function Overlay.toggleChips()
 	local mode = Store.get("chips")
@@ -3368,15 +3044,14 @@ local function startChips()
 	Ui.across(holder, 6, { HorizontalAlignment = "Center" })
 	local size = if Ui.touch then 44 else 30
 	local chips, close = {}, nil
-	-- The x goes away when there's nothing left to close
 	local function update()
 		local any = false
 		for _, chip in chips do any = any or chip.Visible end
 		holder.Visible = Store.get("chips") ~= "Off"
 		if close then close.hit.Visible = any end
 	end
-
 	for _, quick in Settings.quick do
+		if quick.id == "chatLog" and not Ui.touch then continue end
 		local chip = make("TextButton", {
 			Text = "", AutoButtonColor = false, Size = px(if Ui.touch then size else 0, size),
 			AutomaticSize = if Ui.touch then Enum.AutomaticSize.None else Enum.AutomaticSize.X, Selectable = false, Parent = holder,
@@ -3390,13 +3065,10 @@ local function startChips()
 		Ui.across(face, 6, { HorizontalAlignment = "Center" })
 		if not Ui.touch then Ui.pad(face, 11, 0) end
 		local icon = Ui.icon(face, quick.icon, if Ui.touch then 20 else 15, "Muted")
-		-- Phones only have room for the icon
 		local label = not Ui.touch
 			and Ui.text(face, "small", quick.name, { Size = UDim2.new(), AutomaticSize = "XY", TextWrapped = false })
-
 		table.insert(chips, chip)
-		local closed = false -- right-clicked. It comes back when you switch that thing again
-
+		local closed = false
 		local function show()
 			local on, mode = Store.get(quick.id), Store.get("chips")
 			chip.Visible = not closed and (on or (quick.always == true and mode ~= "On"))
@@ -3439,7 +3111,6 @@ local function startChips()
 			show()
 		end)
 	end
-
 	close = Ui.button(holder, { icon = "x", size = px(size, size), onClick = Overlay.toggleChips })
 	close.hit.Selectable = false
 	update()
@@ -3456,7 +3127,6 @@ local function startWatchBar()
 	Ui.across(bar, 7)
 	Ui.pad(bar, 7, 0)
 	local scale = make("UIScale", { Parent = bar })
-
 	Ui.button(bar, { icon = "chevron-left", onClick = function() Watch.step(-1) end })
 	local picture = Ui.avatar(bar, 1, Ui.tap)
 	local words = make("Frame", { Size = UDim2.new(0, 130, 1, 0), Parent = bar })
@@ -3473,8 +3143,6 @@ local function startWatchBar()
 		end,
 	})
 	Ui.button(bar, { text = "Stop", style = "main", size = px(60, Ui.tap), onClick = Watch.stop })
-
-	-- An upright phone is too narrow for the whole bar
 	local function fit()
 		local narrow = Hub.gui.AbsoluteSize.X < 480
 		picture.Visible = not narrow
@@ -3482,7 +3150,6 @@ local function startWatchBar()
 	end
 	fit()
 	Hub.connect(Hub.gui:GetPropertyChangedSignal("AbsoluteSize"), fit)
-
 	Watch.onChange(function(target)
 		if target then
 			name.Text = target.DisplayName
@@ -3497,9 +3164,7 @@ local function startWatchBar()
 		end
 	end)
 end
-
 Overlay.fps, Overlay.ping = 0, 0
-
 local function startFps()
 	local pill = make("Frame", {
 		AnchorPoint = v2(1, 0), Position = UDim2.new(1, -10, 0, 8), Size = px(0, 30), AutomaticSize = "X",
@@ -3518,7 +3183,6 @@ local function startFps()
 	end
 	Store.follow("fpsCounter", show)
 	Store.follow("coords", show)
-
 	local frames, since = 0, 0
 	Hub.connect(RunService.RenderStepped, function(dt)
 		if where.Visible then where.Text = Teleport.where() end
@@ -3540,7 +3204,6 @@ local function startFlyButtons()
 		AnchorPoint = v2(1, 0.5), Position = UDim2.new(1, -18, 0.42, 0), Size = px(60, 130), Visible = false, Parent = Hub.gui,
 	})
 	Ui.list(holder, 10)
-
 	local function button(turn, hold)
 		local hit = make("TextButton", {
 			Text = "", AutoButtonColor = false, Size = px(60, 60), BackgroundTransparency = 0.25, Fill = "Window", Parent = holder,
@@ -3559,9 +3222,8 @@ local function startFlyButtons()
 	end
 	local up = button(0, function(on) Movement.upHeld = on end)
 	local down = button(180, function(on) Movement.downHeld = on end)
-
 	local function show()
-		local free = Store.get("freecam") -- always needs both buttons
+		local free = Store.get("freecam")
 		up.Visible, down.Visible = free or Store.get("flyUp"), free or Store.get("flyDown")
 		holder.Visible = (free or Store.get("fly")) and using("Touch")
 		if not holder.Visible then Movement.upHeld, Movement.downHeld = false, false end
@@ -3577,32 +3239,26 @@ function Overlay.start()
 	startFps()
 	startFlyButtons()
 end
-
 return Overlay
 end
 
 -------- ======== WINDOW
 parts.Window = function()
--- The menu window: title bar, tabs, search, dragging, and opening, hiding and minimizing.
-
 local Window = {
-	rows = {}, -- page -> setting -> its row, so search can point at it
+	rows = {},
 }
-
 local WIDTH, HEIGHT = 680, 530
-local MIN_WIDTH, MIN_HEIGHT = 340, 250 -- smaller than this and everything shrinks instead
+local MIN_WIDTH, MIN_HEIGHT = 340, 250
 local TITLE_HEIGHT, SIDE_WIDTH = 52, 58
 local TAB = if Ui.touch then 44 else 37
 local MARGIN = 8
 local LOGO_SIZE = 54
 local CENTER = v2(0.5, 0.5)
-
-local mode = "hidden" -- "open", "small" (just the logo) or "hidden"
-local current = "" -- the page being shown
-local scale = 1 -- size of the window, before animations
-local center = nil -- where the window sits. nil = the middle
+local mode = "hidden"
+local current = ""
+local scale = 1
+local center = nil
 local logoAt = nil
-
 local frame, scaler, content, cover, subtitle, searchBox
 local titleArea
 local logo, logoScale
@@ -3611,9 +3267,7 @@ local tabs = {}
 local marker, sidebar
 local buildPage
 local resizeListeners = {}
-
 local function area() return Hub.gui.AbsoluteSize end
-
 local function clampInside(point, size)
 	local space = area()
 	local half = size / 2
@@ -3634,19 +3288,17 @@ local function logoPlace()
 	return px(at.X, at.Y)
 end
 
--- Fits the window to the screen. Small screens get a shorter window, not tiny text
 local function layout()
 	local space = area() - Vector2.one * MARGIN * 2
 	if space.X < 50 or space.Y < 50 then return end
 	local wanted = Store.get("size") / 100
 	if GuiService.ViewportDisplaySize == Enum.DisplaySize.Large then
 		wanted *= 1.35
-	end -- TVs are watched from far away
+	end
 	scale = math.min(wanted, space.X / MIN_WIDTH, space.Y / MIN_HEIGHT)
 	local width = math.floor(math.min(WIDTH, space.X / scale))
 	local height = math.floor(math.min(HEIGHT, space.Y / scale))
 	frame.Size = px(width, height)
-	-- Narrow screens get a short search box, and drop the tab name so the title still fits
 	local narrow = width < 480
 	searchBox.Size = px(if narrow then 84 else 178, Ui.boxHeight)
 	titleArea.Size = UDim2.new(1, if narrow then -206 else -304, 1, 0)
@@ -3657,13 +3309,11 @@ local function layout()
 	for _, listener in resizeListeners do listener(width - SIDE_WIDTH) end
 end
 
--- Tells `callback` how wide pages are, now and whenever it changes
 function Window.onWidth(callback)
 	table.insert(resizeListeners, callback)
 	callback(frame.Size.X.Offset - SIDE_WIDTH)
 end
 
--- Calls `move` with how far the pointer has gone since the press. `done` gets true if it was a real drag
 local function draggable(handle, start, move, done)
 	handle.InputBegan:Connect(function(input)
 		if not Ui.isPress(input) then return end
@@ -3676,9 +3326,7 @@ local function draggable(handle, start, move, done)
 		end, function() if done then done(dragged) end end)
 	end)
 end
-
 local glowing = nil
-
 local function showLogo(show)
 	if show then
 		logo.Position = logoPlace()
@@ -3692,7 +3340,6 @@ local function showLogo(show)
 	end
 end
 
--- Fades the page in from behind a cover. (Not over a background image: the cover would hide it for a moment)
 local function fadeIn()
 	local plain = Store.get("image") == ""
 	cover.BackgroundTransparency = if plain then 0 else 1
@@ -3703,9 +3350,7 @@ local function setMode(new)
 	if new == mode then return end
 	local old = mode
 	mode = new
-
 	if new == "open" then
-		-- Grows out of the logo, or just pops up if there isn't one
 		if old == "small" then
 			frame.Position = logoPlace()
 			scaler.Scale = scale * 0.12
@@ -3746,7 +3391,6 @@ function Window.toggle()
 end
 
 function Window.hide()
-	-- Phones have no key to bring it back, so they keep the logo
 	if using("Touch") then
 		setMode("small")
 		return
@@ -3775,14 +3419,12 @@ function Window.show(name)
 	if pages[current] then pages[current].Visible = false end
 	local tab, old = tabs[name], tabs[current]
 	current = name
-
 	local page = getPage(name)
 	page.Visible = true
 	fadeIn()
 	local padding = page:FindFirstChildOfClass("UIPadding")
 	padding.PaddingTop = UDim.new(0, 32)
 	Motion.to(padding, "move", { PaddingTop = UDim.new(0, 14) })
-
 	if old then
 		Theme.paint(old.icon, { ImageColor3 = "Muted" }, "hover")
 		Motion.to(old.button, "hover", { BackgroundTransparency = 1 })
@@ -3792,8 +3434,6 @@ function Window.show(name)
 	Motion.to(tab.button, "hover", { BackgroundTransparency = 0 })
 	Motion.to(marker, "move", { Position = px(0, tab.y + TAB / 2 - 10) })
 	if not Watch.target then subtitle.Text = name end
-
-	-- Keep the picked tab in view when the tabs don't all fit. (Nothing to do before it's first drawn)
 	local room = sidebar.AbsoluteWindowSize.Y
 	local top, bottom = tab.y * scale, (tab.y + TAB) * scale
 	if room > 0 and top < sidebar.CanvasPosition.Y then
@@ -3808,7 +3448,7 @@ function Window.goTo(page, id)
 	Window.show(page)
 	local row = id and Window.rows[page] and Window.rows[page][id]
 	if not row then return end
-	task.wait() -- let a brand new page work out its sizes first
+	task.wait()
 	task.wait()
 	local scroller = pages[page]
 	local y = row.frame.AbsolutePosition.Y - scroller.AbsolutePosition.Y + scroller.CanvasPosition.Y
@@ -3822,12 +3462,8 @@ function Window.goTo(page, id)
 		)
 	end)
 end
-
 local jobs = {}
-
--- Runs `run` every few seconds, but only while that page is on screen
 function Window.every(seconds, page, run) table.insert(jobs, { page = page, every = seconds, since = seconds, run = run }) end
-
 local function buildTitleBar()
 	local bar = make("Frame", { Size = UDim2.new(1, 0, 0, TITLE_HEIGHT), Active = true, ZIndex = 3, Parent = frame })
 	make("Frame", {
@@ -3839,7 +3475,6 @@ local function buildTitleBar()
 		center = clampInside(from + offset, frame.AbsoluteSize)
 		frame.Position = windowPlace()
 	end)
-
 	local left = make("Frame", { Position = px(14, 0), ClipsDescendants = true, Parent = bar })
 	titleArea = left
 	Ui.across(left, 10)
@@ -3851,7 +3486,6 @@ local function buildTitleBar()
 	})
 	subtitle = Ui.text(left, "body", "", { Size = UDim2.new(), AutomaticSize = "XY", TextWrapped = false })
 	Watch.onChange(function(target) subtitle.Text = if target then "Watching " .. target.DisplayName else current end)
-
 	local right = make("Frame", {
 		AnchorPoint = v2(1, 0), Position = UDim2.new(1, -8, 0, 0), Size = rel(0, 1), AutomaticSize = "X", Parent = bar,
 	})
@@ -3901,7 +3535,6 @@ local function buildTabs()
 	})
 	marker = make("Frame", { Size = px(3, 20), Fill = "Accent", Parent = sidebar })
 	Ui.round(marker)
-
 	local tip = buildTooltip()
 	for index, page in Settings.pages do
 		local y = 6 + (index - 1) * (TAB + 2)
@@ -3933,7 +3566,6 @@ local function buildLogo()
 		Text = "", AnchorPoint = CENTER, Size = px(LOGO_SIZE, LOGO_SIZE),
 		AutoButtonColor = false, Visible = false, ZIndex = 30, Parent = Hub.gui,
 	})
-	-- The logo has its own rounded shape, so the glow sits on a matching plate under it
 	local plate = make("Frame", {
 		AnchorPoint = CENTER, Position = rel(0.5, 0.5), Size = rel(0.86, 0.86), Fill = "Window", Parent = logo,
 	})
@@ -3947,7 +3579,6 @@ local function buildLogo()
 	})
 	glowing = TweenService:Create(light, TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Transparency = 0.2 })
 	Hub.clean(glowing)
-
 	logoScale = make("UIScale", { Parent = logo })
 	Ui.onHover(logo, function(on) Motion.to(logoScale, "release", { Scale = if on then 1.1 else 1 }) end)
 	local from = Vector2.zero
@@ -3962,12 +3593,8 @@ local function buildLogo()
 		if not dragged then setMode("open") end
 	end)
 end
-
-local IMAGE_WAIT = 10 -- seconds before saying an image couldn't load
-
+local IMAGE_WAIT = 10
 local function buildBackground()
-	-- `quick` is Roblox's thumbnail, which exists for image IDs and decal IDs. `sharp` is the real thing, but only
-	-- loads for image IDs, so it takes over if it can
 	local function picture()
 		local label = make("ImageLabel", { Size = rel(1, 1), ScaleType = "Crop", ZIndex = 0, Visible = false, Parent = frame })
 		Theme.corner(label, 1.4)
@@ -4031,7 +3658,7 @@ end
 
 local function everything()
 	local list = {}
-	local listed = {} -- some settings are on two pages
+	local listed = {}
 	for _, page in Settings.pages do
 		table.insert(list, { name = page.name, page = page.name, icon = page.icon, words = string.lower(page.name .. " " .. page.about) })
 		for _, section in page.sections do
@@ -4067,7 +3694,6 @@ local function buildSearch()
 	Ui.shadow(panel, Color3.new(0, 0, 0), 26, 0.4, 8)
 	Ui.list(panel, 0)
 	Ui.pad(panel, 5, 5)
-
 	local buttons = {}
 	local found = {}
 	local function pick(index)
@@ -4098,7 +3724,6 @@ local function buildSearch()
 		"Nothing matches that",
 		{ Size = UDim2.new(1, 0, 0, 36), AutomaticSize = "None", TextXAlignment = "Center" }
 	)
-
 	local function search()
 		local query = string.lower((string.gsub(searchBox.Text, "^%s+", "")))
 		panel.Visible = query ~= ""
@@ -4135,7 +3760,6 @@ end
 
 function Window.start(builder)
 	buildPage = builder
-
 	frame = make("Frame", {
 		Name = "Window", AnchorPoint = CENTER, Size = px(WIDTH, HEIGHT), Visible = false, Active = true,
 		ZIndex = 10, Fill = "Window", Parent = Hub.gui,
@@ -4146,9 +3770,7 @@ function Window.start(builder)
 	buildBackground()
 	Ui.glow(frame, "Accent", -0.5, -0.5, 0.8, 1.4, 0.2)
 	scaler = make("UIScale", { Parent = frame })
-	-- While the menu is open in first person, this frees the mouse
 	make("TextButton", { Text = "", Size = UDim2.new(), Modal = not Ui.touch, Selectable = false, Parent = frame })
-
 	content = make("Frame", {
 		Position = px(SIDE_WIDTH, TITLE_HEIGHT), Size = UDim2.new(1, -SIDE_WIDTH, 1, -TITLE_HEIGHT),
 		ClipsDescendants = true, Parent = frame,
@@ -4157,10 +3779,8 @@ function Window.start(builder)
 		Position = content.Position, Size = UDim2.new(1, -SIDE_WIDTH - 2, 1, -TITLE_HEIGHT - 8), BackgroundTransparency = 1,
 		ZIndex = 2, Fill = "Window", Parent = frame,
 	})
-	-- Controllers stay inside the menu until it's closed
 	frame.SelectionGroup = true
 	for _, side in { "Up", "Down", "Left", "Right" } do frame["SelectionBehavior" .. side] = Enum.SelectionBehavior.Stop end
-
 	buildTitleBar()
 	buildTabs()
 	buildSearch()
@@ -4168,11 +3788,9 @@ function Window.start(builder)
 	buildBorder()
 	layout()
 	Window.show("Home")
-
 	Store.on("size", layout)
 	Hub.connect(Hub.gui:GetPropertyChangedSignal("AbsoluteSize"), layout)
 	Hub.connect(GuiService:GetPropertyChangedSignal("ViewportDisplaySize"), layout)
-
 	Hub.covers = function(point)
 		local inset = GuiService:GetGuiInset()
 		local x, y = point.X - inset.X, point.Y - inset.Y
@@ -4182,8 +3800,6 @@ function Window.start(builder)
 		end
 		return false
 	end
-
-	-- Controller: B closes the menu, LB and RB change tabs
 	Hub.connect(UIS.InputBegan, function(input)
 		if mode ~= "open" or not using("Gamepad") then return end
 		local step = if input.KeyCode == K.ButtonL1 then -1 elseif input.KeyCode == K.ButtonR1 then 1 else 0
@@ -4199,7 +3815,6 @@ function Window.start(builder)
 			end
 		end
 	end)
-
 	Hub.connect(RunService.Heartbeat, function(dt)
 		if mode ~= "open" then return end
 		for _, job in jobs do
@@ -4211,7 +3826,6 @@ function Window.start(builder)
 			end
 		end
 	end)
-
 	logoAt = area() / 2
 	mode = "small"
 	showLogo(true)
@@ -4231,16 +3845,12 @@ function Window.openPage(name)
 	setMode("open")
 	Window.show(name)
 end
-
 return Window
 end
 
 -------- ======== ROWS
 parts.Rows = function()
--- Draws one row for each setting in the Settings list and keeps it in step with the setting's value.
-
 local Rows = {}
-
 function Rows.heading(parent, name, about)
 	local top = Ui.stack(parent)
 	Ui.across(top, 12)
@@ -4248,7 +3858,6 @@ function Rows.heading(parent, name, about)
 	return top
 end
 
--- A text box with buttons after it. On a narrow screen the box gets its own line, with the buttons under it
 function Rows.boxAndButtons(tools, placeholder)
 	local across = Ui.across(tools, 8)
 	local box = Ui.field(tools, placeholder, px(0, Ui.tap))
@@ -4263,8 +3872,6 @@ function Rows.boxAndButtons(tools, placeholder)
 	return box
 end
 
--- Shows which key does something. Click it, then press another key to change it.
--- `small` is the version that sits next to a switch
 function Rows.keyButton(parent, action, small)
 	local waiting, clickedAwayAt = false, 0
 	local button
@@ -4276,11 +3883,9 @@ function Rows.keyButton(parent, action, small)
 			else Input.label(key)
 		button.style(if waiting then "main" else "normal")
 	end
-
 	button = Ui.button(parent, {
 		text = "", size = px(if small then 78 else 124, Ui.tap),
 		onClick = function()
-			-- Clicking it again while it's waiting means "never mind"
 			if waiting or os.clock() - clickedAwayAt < 0.4 then
 				Input.cancelCapture()
 				return
@@ -4288,7 +3893,7 @@ function Rows.keyButton(parent, action, small)
 			local kind = if Ui.usingPad() then "pad:" else "key:"
 			waiting = true
 			show()
-			task.wait() -- so the click that started this isn't taken as the answer
+			task.wait()
 			Input.capture(kind == "pad:", function(name, clicked)
 				waiting = false
 				if clicked then clickedAwayAt = os.clock() end
@@ -4307,7 +3912,7 @@ function Rows.keyButton(parent, action, small)
 			end)
 		end,
 	})
-	if small then button.hit.Visible = not Ui.touch end -- phones have no keys
+	if small then button.hit.Visible = not Ui.touch end
 	show()
 	Store.on("key:" .. action, show)
 	Store.on("pad:" .. action, show)
@@ -4319,9 +3924,7 @@ local function fadeUnless(row, id)
 	Theme.corner(veil, 1)
 	Store.follow(id, function(on) veil.BackgroundTransparency = if on then 1 else 0.45 end)
 end
-
 local build = {}
-
 function build.toggle(card, item)
 	local row = Ui.row(card, true)
 	Ui.across(row.body, 12)
@@ -4345,7 +3948,6 @@ function build.slider(card, item)
 	local box = Ui.field(top, "", px(112, Ui.boxHeight), { TextXAlignment = "Center" })
 	local function change(value) Store.set(id, value, true) end
 	local show = Ui.slider(row.body, item, change)
-
 	Store.follow(id, function(value)
 		show(value)
 		if not box:IsFocused() then box.Text = Store.describe(id) end
@@ -4385,7 +3987,6 @@ function build.swatches(card, item)
 	Rows.heading(row.body, item.name, item.about)
 	local strip = Ui.stack(row.body)
 	Ui.across(strip, 8, { Wraps = true })
-
 	local size = if Ui.touch then 44 else 34
 	for _, option in item.options do
 		local name = option[1]
@@ -4422,8 +4023,6 @@ function build.color(card, item)
 	local area = make("Frame", { Size = UDim2.new(1, 0, 0, 130), Visible = Store.get(item.picks[1]) == item.picks[2], Parent = row.body })
 	Ui.button(top, { text = "Pick", size = px(60, Ui.boxHeight), onClick = function() area.Visible = not area.Visible end })
 	local white, black = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
-
-	-- The square: white to colourful going across, bright to black going down
 	local square = make("TextButton", { Text = "", AutoButtonColor = false, Size = UDim2.new(1, -42, 1, 0), BackgroundColor3 = white, Parent = area })
 	Theme.corner(square, 0.8)
 	for turn, color in { [0] = white, [90] = black } do
@@ -4437,7 +4036,6 @@ function build.color(card, item)
 	})
 	Theme.corner(bar, 0.8)
 	make("UIGradient", { Rotation = 90, Color = Theme.rainbow, Parent = bar })
-
 	local function knob(parent, size)
 		local dot = make("Frame", { AnchorPoint = v2(0.5, 0.5), Size = size, BackgroundColor3 = white, ZIndex = 3, Parent = parent })
 		Ui.round(dot)
@@ -4446,7 +4044,6 @@ function build.color(card, item)
 		return dot
 	end
 	local dot, line = knob(square, px(14, 14)), knob(bar, UDim2.new(1, 0, 0, 4))
-
 	local hue, strength, light = 0, 0, 0
 	local function mixed() return Color3.fromHSV(hue, strength, light) end
 	local function hex() return string.upper(mixed():ToHex()) end
@@ -4460,7 +4057,6 @@ function build.color(card, item)
 		show()
 	end
 	Store.follow(id, function(value)
-		-- (Black and grey have no hue of their own, so the bar only moves if the colour came from somewhere else)
 		if hex() ~= value then hue, strength, light = Color3.fromHex(value):ToHSV() end
 		if not box:IsFocused() then box.Text = "#" .. value end
 		show()
@@ -4470,7 +4066,6 @@ function build.color(card, item)
 		if typed then pick(typed) end
 		box.Text = "#" .. Store.get(id)
 	end)
-
 	local function drag(hit, move)
 		hit.InputBegan:Connect(function(input)
 			if not Ui.isPress(input) then return end
@@ -4498,7 +4093,6 @@ function build.image(card, item)
 	local tools = make("Frame", { Size = UDim2.new(1, 0, 0, Ui.tap), Parent = row.body })
 	local box = Rows.boxAndButtons(tools, "Image ID")
 	local function use()
-		-- The first long number in it, so links and "rbxassetid://..." work too
 		local found = string.match(box.Text, "%d%d%d%d+")
 		if found or not string.find(box.Text, "%S") then
 			Store.set(id, found or "", true)
@@ -4520,29 +4114,23 @@ function build.image(card, item)
 	return row
 end
 
--- Remembers where a setting is, so search can scroll to it
 function Rows.remember(page, id, row)
 	Window.rows[page] = Window.rows[page] or {}
 	Window.rows[page][id] = row
 end
 
 function Rows.add(card, item, page) Rows.remember(page, item.id, build[item.kind](card, item)) end
-
 return Rows
 end
 
 -------- ======== PAGES
 parts.Pages = function()
--- Fills in each page. Most of it comes straight from the Settings list; the special blocks are here.
 local MarketplaceService = game:GetService("MarketplaceService")
 local Stats = game:GetService("Stats")
-
 local Pages = {}
-local custom = {} -- (card, page)
-
+local custom = {}
 local GREEN, GOLD = rgb(38, 190, 130), rgb(236, 176, 48)
 local BLUE, RED = rgb(92, 104, 255), rgb(240, 84, 92)
-
 local function tinted(parent, title, about, tint, x, y)
 	local card = Ui.card(parent)
 	Ui.glow(card, tint, x, y, 1.5, 1)
@@ -4558,7 +4146,6 @@ end
 
 local function grid(parent, height, columns)
 	local holder = Ui.stack(parent)
-	-- Offsets are whole pixels, so round up or the last box in each row won't fit
 	local shrink = math.ceil(7 * (columns - 1) / columns)
 	make("UIGridLayout", {
 		CellPadding = px(7, 7), CellSize = UDim2.new(1 / columns, -shrink, 0, height), SortOrder = "LayoutOrder", Parent = holder,
@@ -4589,7 +4176,6 @@ local function quickButton(parent, quick)
 	Ui.list(words, 0, { VerticalAlignment = "Center" })
 	Ui.line(words, "label", quick.name, UDim2.new(1, 0, 0, 16))
 	local state = Ui.line(words, "small", "", UDim2.new(1, 0, 0, 15))
-
 	local hovering = false
 	local function show()
 		local on = Store.get(quick.id)
@@ -4613,7 +4199,6 @@ local function duration(seconds)
 	return string.format("%d:%02d:%02d", total // 3600, total // 60 % 60, total % 60)
 end
 
--- Friends come from slow web calls, so they fill in when they're ready
 local function loadFriends(inServer, online, offline, all)
 	local isFriend = {}
 	local loaded = false
@@ -4674,7 +4259,6 @@ function custom.home(_, page)
 		local ok, info = pcall(function() return MarketplaceService:GetProductInfoAsync(game.PlaceId) end)
 		if ok and info.Name then place.Text = `@{Hub.player.Name}  |  {info.Name}` end
 	end)
-
 	local body = Ui.stack(page)
 	Ui.list(body, 10, { FillDirection = "Horizontal", Wraps = true })
 	local columns = {}
@@ -4686,10 +4270,8 @@ function custom.home(_, page)
 	Window.onWidth(function(width)
 		for _, column in columns do column.Size = if width < 460 then rel(1, 0) else UDim2.new(0.5, -6, 0, 0) end
 	end)
-
 	local quick = grid(tinted(columns[1], "Quick switches", "Turn things on and off", BLUE, -0.5, -0.5), 46, 2)
 	for _, item in Settings.quick do quickButton(quick, item) end
-
 	local people = Ui.card(columns[1])
 	Ui.glow(people, RED, 0.5, 0.5, 1.5, 1)
 	local row = Ui.row(people, true)
@@ -4698,7 +4280,6 @@ function custom.home(_, page)
 	Ui.words(row.body, "Players", "Teleport to someone or watch them")
 	Ui.icon(row.body, "chevron-right", 18, "Muted")
 	row.frame.Activated:Connect(function() Window.show("Players") end)
-
 	local server = grid(tinted(columns[2], "Server", "The server you're in right now", GREEN, -0.5, 0.5), 46, 2)
 	local count = fact(server, "Players")
 	local ping = fact(server, "Ping")
@@ -4706,10 +4287,8 @@ function custom.home(_, page)
 	local team = fact(server, "Your team")
 	local clock = fact(server, "Time")
 	fact(server, "Game version", tostring(game.PlaceVersion))
-
 	local friends = grid(tinted(columns[2], "Friends", "What your friends are doing", GOLD, 0, 0.5), 46, 2)
 	local countFriends = loadFriends(fact(friends, "In this server"), fact(friends, "Online"), fact(friends, "Offline"), fact(friends, "All"))
-
 	local joined = os.clock()
 	Window.every(1, "Home", function()
 		count.Text = `{#Players:GetPlayers()} of {Players.MaxPlayers}`
@@ -4729,7 +4308,6 @@ function custom.coords(card)
 	local tools = make("Frame", { Size = UDim2.new(1, 0, 0, Ui.tap), Parent = row.body })
 	local box = Rows.boxAndButtons(tools, "X, Y, Z")
 	local function travel()
-		-- Finds the three numbers, so "Vector3.new(1, 2, 3)" works as well as "1 2 3"
 		local numbers = {}
 		for number in string.gmatch((string.gsub(box.Text, "Vector3", "")), "%-?%d*%.?%d+") do
 			table.insert(numbers, tonumber(number))
@@ -4751,12 +4329,10 @@ function custom.spots(card)
 	Rows.heading(top.body, "Save this spot", "Come back here any time. Spots are kept separately for each place")
 	local tools = make("Frame", { Size = UDim2.new(1, 0, 0, Ui.tap), Parent = top.body })
 	local box = Rows.boxAndButtons(tools, "Name (optional)")
-
 	local rows = {}
 	local list
 	local function add(spot)
 		local row = Ui.row(card)
-		-- The line above the row goes with it, so both are removed together
 		local children = card:GetChildren()
 		rows[spot] = { row.frame, children[#children - 1] }
 		Ui.across(row.body, 8)
@@ -4779,7 +4355,6 @@ function custom.spots(card)
 		end
 		for _, spot in Store.spots do if not rows[spot] then add(spot) end end
 	end
-
 	local function save()
 		local name = (string.match(box.Text, "^%s*(.-)%s*$"))
 		if name == "" then name = "Spot " .. #Store.spots + 1 end
@@ -4793,16 +4368,12 @@ function custom.spots(card)
 	box.FocusLost:Connect(function(enter) if enter then save() end end)
 	list()
 end
-
 local sortBy = "Name"
-
 function custom.players(_, page)
 	local tools = make("Frame", { Size = UDim2.new(1, 0, 0, Ui.tap), Parent = page })
 	Ui.across(tools, 8)
 	local box = Ui.field(tools, "Search players", px(0, Ui.tap))
 	make("UIFlexItem", { FlexMode = Enum.UIFlexMode.Fill, Parent = box })
-
-	-- How teleporting works, tucked away until it's wanted
 	local options = make(
 		"Frame",
 		{ Size = rel(1, 0), AutomaticSize = "Y", Visible = false, Parent = page }
@@ -4817,7 +4388,6 @@ function custom.players(_, page)
 			optionsButton.style(if options.Visible then "main" else "normal")
 		end,
 	})
-
 	local update
 	local sortRow = Ui.row(optionsCard)
 	Ui.list(sortRow.body, 9)
@@ -4831,7 +4401,6 @@ function custom.players(_, page)
 	showSort(sortBy, true)
 	Rows.add(optionsCard, Settings.byId.landSide, "Players")
 	Rows.add(optionsCard, Settings.byId.landGap, "Players")
-
 	local holder = Ui.stack(page)
 	Ui.list(holder, 8)
 	local empty = Ui.card(holder, { LayoutOrder = 1e6 })
@@ -4839,12 +4408,9 @@ function custom.players(_, page)
 	Ui.list(empty, 8, { HorizontalAlignment = "Center" })
 	Ui.icon(empty, "users", 30, "Muted")
 	local emptyText = Ui.text(empty, "body", "", { TextXAlignment = "Center" })
-
 	local narrow = false
 	Window.onWidth(function(width) narrow = width < 400 end)
-
 	local entries = {}
-
 	local function add(other)
 		if other == Hub.player or entries[other] then return end
 		local card = Ui.card(holder, { Active = true })
@@ -4858,7 +4424,6 @@ function custom.players(_, page)
 		)
 		Ui.round(tag)
 		Ui.stroke(tag, "Card").Thickness = 2
-
 		local words = make("Frame", { Size = rel(0, 1), Parent = body })
 		make("UIFlexItem", { FlexMode = Enum.UIFlexMode.Fill, Parent = words })
 		Ui.list(words, 3, { VerticalAlignment = "Center" })
@@ -4868,7 +4433,6 @@ function custom.players(_, page)
 		Ui.round(bar)
 		local fill = make("Frame", { Size = rel(1, 1), BackgroundTransparency = 0, Parent = bar })
 		Ui.round(fill)
-
 		Ui.button(body, {
 			text = if narrow then "Go" else "Teleport", style = "main", size = px(if narrow then Ui.tap else 88, Ui.tap),
 			onClick = function()
@@ -4886,7 +4450,6 @@ function custom.players(_, page)
 		local ban = Ui.button(body, { icon = "ban", onClick = function() Targets.blacklist(other) end })
 		ban.hit.Visible = not narrow
 		if Targets.isBlacklisted(other) then ban.style("main") end
-
 		card.MouseEnter:Connect(function() Teleport.hovered = other end)
 		card.MouseLeave:Connect(function() if Teleport.hovered == other then Teleport.hovered = nil end end)
 		entries[other] = {
@@ -4894,7 +4457,6 @@ function custom.players(_, page)
 			health = math.huge,
 		}
 	end
-
 	function update()
 		local _, _, myRoot = Hub.me()
 		local query = string.lower(box.Text)
@@ -4916,14 +4478,12 @@ function custom.players(_, page)
 			)
 			if entry.distance < math.huge then table.insert(facts, math.round(entry.distance) .. " studs") end
 			entry.status.Text = table.concat(facts, "  |  ")
-
 			local share = if health and maxHealth then math.clamp(health / math.max(maxHealth, 1), 0, 1) else 0
 			entry.fill.Size = rel(share, 1)
 			entry.fill.BackgroundColor3 = Color3.fromHSV(share * 0.33, 0.75, 0.95)
 			entry.fill.Visible = share > 0
 			entry.tag.Visible = other.Team ~= nil
 			if other.Team then entry.tag.BackgroundColor3 = other.TeamColor.Color end
-
 			entry.card.Visible = query == ""
 				or string.find(string.lower(other.DisplayName), query, 1, true) ~= nil
 				or string.find(string.lower(other.Name), query, 1, true) ~= nil
@@ -4938,13 +4498,11 @@ function custom.players(_, page)
 			return string.lower(a.DisplayName) < string.lower(b.DisplayName)
 		end)
 		for index, other in order do entries[other].card.LayoutOrder = index end
-
 		empty.Visible = shown == 0
 		emptyText.Text = if next(entries)
 			then "Nobody here has that name"
 			else "You're the only one here. When someone joins, they'll show up in this list"
 	end
-
 	for _, other in Players:GetPlayers() do add(other) end
 	Hub.connect(Players.PlayerAdded, function(other)
 		add(other)
@@ -4972,7 +4530,6 @@ function custom.players(_, page)
 	end)
 	box:GetPropertyChangedSignal("Text"):Connect(update)
 	Window.every(0.5, "Players", update)
-
 	page:GetPropertyChangedSignal("Visible"):Connect(function() if not page.Visible then Teleport.hovered = nil end end)
 end
 
@@ -4985,7 +4542,6 @@ function custom.stats(card)
 	Ui.list(body, 11)
 	local facts = grid(body, 46, 3)
 	local fps, ping, memory = fact(facts, "FPS"), fact(facts, "Ping"), fact(facts, "Memory")
-
 	local graph = make("Frame", { Size = UDim2.new(1, 0, 0, 54), Parent = body })
 	local bars = {}
 	for index = 1, BARS do
@@ -5030,7 +4586,6 @@ function custom.keys(card)
 		Rows.remember("Keys", "key:" .. action.id, row)
 		Rows.keyButton(row.body, action.id)
 	end
-
 	local foot = Ui.row(card)
 	Ui.across(foot.body, 12)
 	Ui.words(foot.body, "Start over", "Backspace clears a key while you're picking one")
@@ -5042,10 +4597,8 @@ function custom.keys(card)
 		end,
 	})
 end
-
 local LOOK =
-	{ "accent", "accentColor", "theme", "back", "image", "imageStrength", "size", "glass", "corner", "border", "borderFrom", "borderColor", "borderSize", "animations", "chips", "toasts", "openOnJoin" }
-
+	{ "accent", "accentColor", "theme", "back", "image", "imageStrength", "size", "glass", "corner", "border", "borderFrom", "borderColor", "borderSize", "animations", "chips", "chatLog", "toasts", "openOnJoin" }
 function custom.setup(card)
 	local code = Ui.row(card)
 	Ui.list(code.body, 9)
@@ -5069,7 +4622,6 @@ function custom.setup(card)
 			Hub.toast(if worked then "Your setup is loaded" else "That isn't a setup code", if worked then "check" else "warning")
 		end,
 	})
-
 	local function action(name, about, label, icon, style, run)
 		local row = Ui.row(card)
 		Ui.across(row.body, 12)
@@ -5079,7 +4631,6 @@ function custom.setup(card)
 	action("Reset the look", "Colours, size and animations go back to normal", "Reset look", "reset", "normal", function()
 		Store.reset(function(id) return table.find(LOOK, id) ~= nil end)
 	end)
-	-- This one can't be undone, so it wants a second press
 	local sure = 0
 	local resetAll
 	resetAll = action("Reset everything", "Every setting and key. Your saved spots stay", "Reset all", "reset", "danger", function()
@@ -5095,7 +4646,6 @@ function custom.setup(card)
 		task.delay(3, function() if os.clock() >= sure then resetAll.label.Text = "Reset all" end end)
 	end)
 	action("Remove the hub", "Turns everything off and closes the hub until you rejoin", "Remove", "power", "danger", Hub.remove)
-
 	local saving = Ui.row(card)
 	Ui.across(saving.body, 10)
 	Ui.icon(saving.body, "info", 18, "Muted")
@@ -5114,7 +4664,6 @@ function Pages.build(name, page)
 		for _, section in info.sections do
 			local card = nil
 			for _, item in section.items do
-				-- Whole-page blocks lay themselves out; everything else goes in a card
 				if item.build == "home" or item.build == "players" then
 					custom[item.build](nil, page)
 					continue
@@ -5129,19 +4678,325 @@ function Pages.build(name, page)
 		end
 	end
 end
-
 return Pages
 end
 
--------- ======== STARTING IT ALL UP
+-------- ======== CHAT LOG
+parts.Chat = function()
+local TextChatService = game:GetService("TextChatService")
+local Chat = {}
+local KEEP, PAGE = 5000, 200 -- how many messages to remember, and to draw at once
+local NAMES = { "F2A07B", "A996FF", "74B2FF", "5FD0DE", "6FD59C", "F0C566", "FF8F94", "F59BCB" }
+local CODES = { lt = "<", gt = ">", quot = '"', apos = "'", amp = "&" }
+local TAP = if Ui.touch then 40 else 30
+local log = _G.ClaudeChatLog or {} -- running the hub again keeps them
+_G.ClaudeChatLog = log
+local function plain(text)
+	text = string.gsub(string.gsub(text, "<br%s*/?>", "\n"), "</?%a[^<>]*>", "")
+	return (string.gsub(text, "&(%a+);", CODES))
+end
 
+local function safe(text) return (string.gsub(text, "[&<>]", { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;" })) end
+local window, count, search, body, list, empty, older, jump, showCopy
+local rows, limit, unseen, atBottom = {}, PAGE, 0, true
+local function rich(entry)
+	local colors = Theme.colors
+	local gray = "#" .. colors.Muted:ToHex()
+	local color = colors.Muted
+	if entry.id or entry.kind == "npc" then
+		color = Color3.fromHex(NAMES[(entry.id or 5) % #NAMES + 1])
+		if colors.Text.G < 0.5 then color = color:Lerp(colors.Text, 0.6) end
+	end
+	local user = if entry.user and entry.user ~= entry.name then " @" .. safe(entry.user) else ""
+	local tag = if entry.tag then ` [{safe(entry.tag)}]` else ""
+	local text = if entry.locked then "<i>said something (locked)</i>" else safe(entry.text)
+	return `<font color="{gray}">{entry.time}</font>  <font color="#{color:ToHex()}"><b>{safe(entry.name)}</b></font><font color="{gray}">{user}{tag}</font>: {text}`
+end
+
+local function matches(entry)
+	local all = string.lower(`{entry.name} {entry.user or ""} {entry.tag or ""} {entry.text}`)
+	return string.find(all, string.lower(search.Text), 1, true) ~= nil
+end
+
+local function lowest() return math.max(list.AbsoluteCanvasSize.Y - list.AbsoluteWindowSize.Y, 0) end
+local function refresh()
+	count.Text = if #log == 0 then "" elseif #log == 1 then "1 message" else `{#log} messages`
+	empty.Visible = #rows == 0 and list.Visible
+	if #log > 0 then empty.Text = "Nothing matches that search" end
+	jump.hit.Visible = unseen > 0 and not atBottom and list.Visible
+	jump.label.Text = if unseen == 1 then "1 new message" else `{unseen} new messages`
+end
+
+local function toBottom()
+	atBottom, unseen = true, 0
+	list.CanvasPosition = v2(0, lowest())
+	refresh()
+end
+
+local function draw(entry)
+	local label = make("TextButton", {
+		Text = rich(entry), RichText = true, TextWrapped = true, Size = rel(1, 0), AutomaticSize = "Y", LayoutOrder = entry.order,
+		AutoButtonColor = false, Selectable = false, TextColor3 = Theme.colors.Text, Font = "BuilderSans", TextSize = 15, TextXAlignment = "Left",
+		BackgroundColor3 = Theme.colors.Field, BackgroundTransparency = 1, Parent = list,
+	})
+	Ui.pad(label, 6, 3)
+	make("UICorner", { CornerRadius = UDim.new(0, 6), Parent = label })
+	label.MouseEnter:Connect(function() label.BackgroundTransparency = 0.3 end)
+	label.MouseLeave:Connect(function() label.BackgroundTransparency = 1 end)
+	label.Activated:Connect(function() showCopy(entry) end)
+	table.insert(rows, label)
+end
+
+local function redraw()
+	for _, row in rows do row:Destroy() end
+	table.clear(rows)
+	older.hit.Visible = false
+	if not window.Visible then return end
+	local found = {}
+	for index = #log, 1, -1 do
+		if not matches(log[index]) then continue end
+		if #found == limit then
+			older.hit.Visible = true
+			break
+		end
+		table.insert(found, log[index])
+	end
+	for index = #found, 1, -1 do draw(found[index]) end
+	refresh()
+end
+
+local function add(entry)
+	entry.order = if #log > 0 then log[#log].order + 1 else 1
+	entry.time = entry.time or os.date("%H:%M")
+	table.insert(log, entry)
+	if #log > KEEP then table.remove(log, 1) end
+	if not window.Visible then return end
+	if matches(entry) then
+		draw(entry)
+		if #rows > limit and atBottom then
+			table.remove(rows, 1):Destroy()
+			older.hit.Visible = true
+		end
+		if not atBottom then unseen += 1 end
+	end
+	refresh()
+end
+
+local function channelTag(channel)
+	local name = if channel then channel.Name else "RBXGeneral"
+	if name == "RBXGeneral" or name == "RBXSystem" then return nil end
+	return if string.find(name, "^RBXTeam") then "Team" elseif string.find(name, "^RBXWhisper") then "Private" else name
+end
+-- Some games lock their chat text, so scripts get a blank. Roblox still draws it in its own box, so this shows that one
+local locked = false
+local function showLocked(channel)
+	if locked then return end
+	locked = true
+	local under = { Position = px(0, TAP + 6), Size = UDim2.new(1, 0, 1, -TAP - 6) }
+	list.Position, list.Size = under.Position, under.Size
+	local tabs = make("ScrollingFrame", {
+		Size = UDim2.new(1, 0, 0, TAP), ScrollBarThickness = 0, CanvasSize = UDim2.new(), AutomaticCanvasSize = "X", ScrollingDirection = "X", Parent = body,
+	})
+	Ui.across(tabs, 6)
+	local pages = {}
+	local function pick(name)
+		for other, page in pages do
+			page.thing.Visible = other == name
+			page.tab.style(if other == name then "main" else "normal")
+		end
+		refresh()
+	end
+	local function tab(name, thing)
+		pages[name] = { thing = thing, tab = Ui.button(tabs, { text = name, size = px(#name * 8 + 24, TAP), onClick = function() pick(name) end }) }
+	end
+	local function addChannel(new)
+		local name = channelTag(new) or (if new.Name == "RBXSystem" then "System" else "Chat")
+		if not new:IsA("TextChannel") or pages[name] then return end
+		local box = make("TextChannelWindow", { Position = under.Position, Size = under.Size, Visible = false, Fill = "Card", Target = new, Parent = body })
+		Theme.corner(box, 0.8)
+		tab(name, box)
+	end
+	addChannel(channel)
+	tab("Who and when", list)
+	for _, other in TextChatService:GetDescendants() do addChannel(other) end
+	Hub.connect(TextChatService.DescendantAdded, addChannel)
+	pick(channelTag(channel) or "Chat")
+end
+
+local function onMessage(message)
+	local source = message.TextSource
+	local ok, time = pcall(function() return message.Timestamp:FormatLocalTime("HH:mm", "en-us") end)
+	local entry = { name = "Game", text = plain(message.Text), time = ok and time or nil, tag = channelTag(message.TextChannel) }
+	if source then
+		local player = Players:GetPlayerByUserId(source.UserId)
+		entry.id, entry.user, entry.name = source.UserId, source.Name, if player then player.DisplayName else source.Name
+		entry.locked = message.Text == ""
+	end
+	add(entry)
+	if entry.locked and message.TextChannel then showLocked(message.TextChannel) end
+end
+
+local function onBubble(thing, text)
+	if not thing or text == "" then return end
+	local model = if thing:IsA("Model") then thing else thing:FindFirstAncestorOfClass("Model")
+	local player = model and Players:GetPlayerFromCharacter(model)
+	local humanoid = model and model:FindFirstChildOfClass("Humanoid")
+	local name = if humanoid and humanoid.DisplayName ~= "" then humanoid.DisplayName else (model or thing).Name
+	add({
+		kind = "npc", name = if player then player.DisplayName else name, id = player and player.UserId, user = player and player.Name,
+		tag = "Bubble", text = plain(text),
+	})
+end
+
+local function fit(x, y, width, height)
+	local screen = Hub.gui.AbsoluteSize
+	width, height = math.clamp(width, 260, math.max(screen.X - 16, 260)), math.clamp(height, 200, math.max(screen.Y - 16, 200))
+	window.Size = px(width, height)
+	window.Position = px(math.clamp(x, 0, math.max(screen.X - width, 0)), math.clamp(y, 0, math.max(screen.Y - height, 0)))
+end
+
+local function drag(handle, move)
+	handle.InputBegan:Connect(function(input)
+		if not Ui.isPress(input) then return end
+		local from, at, size = input.Position, window.Position, window.Size
+		Ui.track(input, function(now)
+			local by = now - from
+			move(at.X.Offset, at.Y.Offset, size.X.Offset, size.Y.Offset, by.X, by.Y)
+		end, function() end)
+	end)
+end
+
+local function buildWindow()
+	window = make("Frame", { Name = "ChatLog", Active = true, Visible = false, ZIndex = 9, Fill = "Window", Parent = Hub.gui })
+	Theme.corner(window, 1.2)
+	Theme.seeThrough(window)
+	Ui.stroke(window, "AccentLine", 0.3)
+	local header = make("Frame", { Size = UDim2.new(1, 0, 0, TAP + 16), Active = true, Parent = window })
+	Ui.pad(header, 12, 8)
+	Ui.across(header, 8)
+	Ui.icon(header, "chat", 18, "Accent")
+	Ui.text(header, "title", "Chat log", { Size = UDim2.new(), AutomaticSize = "XY", TextWrapped = false })
+	count = Ui.line(header, "small", "", px(0, 18))
+	make("UIFlexItem", { FlexMode = Enum.UIFlexMode.Fill, Parent = count })
+	Ui.button(header, { text = "Clear", size = px(60, TAP), onClick = function()
+		table.clear(log)
+		limit, empty.Text = PAGE, "Cleared. New messages show up here"
+		redraw()
+		toBottom()
+	end })
+	Ui.button(header, { icon = "x", size = px(TAP, TAP), onClick = function() Store.set("chatLog", false) end })
+	drag(header, function(x, y, width, height, byX, byY) fit(x + byX, y + byY, width, height) end)
+	search = Ui.field(window, "Search a name or a word", UDim2.new(1, -24, 0, TAP), { Position = px(12, TAP + 16) })
+	body = make("Frame", { Position = px(12, TAP * 2 + 24), Size = UDim2.new(1, -24, 1, -TAP * 2 - 36), Parent = window })
+	list = make("ScrollingFrame", {
+		Size = rel(1, 1), ScrollBarThickness = 6, CanvasSize = UDim2.new(), AutomaticCanvasSize = "Y", ScrollingDirection = "Y",
+		Paint = { ScrollBarImageColor3 = "Muted" }, Fill = "Card", Parent = body,
+	})
+	Theme.corner(list, 0.8)
+	Ui.pad(list, 6, 6)
+	Ui.list(list, 0)
+	empty = Ui.text(body, "body", "Nothing yet. Messages show up here from now on", { Size = rel(1, 1), AutomaticSize = "None", TextXAlignment = "Center" })
+	Ui.pad(empty, 24, 0)
+	older = Ui.button(list, { text = "Show older messages", size = UDim2.new(1, 0, 0, TAP), onClick = function()
+		local fromEnd = list.AbsoluteCanvasSize.Y - list.CanvasPosition.Y
+		limit += PAGE
+		atBottom = false
+		redraw()
+		task.wait()
+		list.CanvasPosition = v2(0, list.AbsoluteCanvasSize.Y - fromEnd)
+	end })
+	older.hit.LayoutOrder = -1
+	jump = Ui.button(body, { text = "", style = "main", size = px(160, TAP), onClick = toBottom })
+	jump.hit.AnchorPoint, jump.hit.Position, jump.hit.ZIndex = v2(0.5, 1), UDim2.new(0.5, 0, 1, -8), 3
+	-- Scripts can't touch your clipboard, so this selects the text and you press Ctrl+C
+	local bar = make("Frame", {
+		AnchorPoint = v2(0, 1), Position = rel(0, 1), Size = UDim2.new(1, 0, 0, TAP + 24), Visible = false, ZIndex = 4, Fill = "Field", Parent = body,
+	})
+	Theme.corner(bar, 0.8)
+	Ui.stroke(bar, "Line")
+	Ui.pad(bar, 10, 4)
+	Ui.text(bar, "small", if Ui.touch then "Hold the text to copy it" else "Press Ctrl+C to copy")
+	local box = make("TextBox", {
+		Position = px(0, 18), Size = UDim2.new(1, 0, 0, TAP - 4), TextEditable = false, ClearTextOnFocus = false, ClipsDescendants = true, Text = "",
+		Font = "BuilderSans", TextSize = 15, TextXAlignment = "Left", Paint = { TextColor3 = "Text" }, Parent = bar,
+	})
+	box.FocusLost:Connect(function() bar.Visible = false end)
+	showCopy = function(entry)
+		local user = if entry.user and entry.user ~= entry.name then ` (@{entry.user})` else ""
+		box.Text = `[{entry.time}] {entry.name}{user}: {if entry.locked then "(locked)" else entry.text}`
+		bar.Visible = true
+		box:CaptureFocus()
+		box.SelectionStart, box.CursorPosition = 1, #box.Text + 1
+	end
+	local corner = make("Frame", { AnchorPoint = v2(1, 1), Position = rel(1, 1), Size = px(TAP - 10, TAP - 10), Active = true, ZIndex = 5, Parent = window })
+	for _, length in { 12, 6 } do
+		make("Frame", {
+			AnchorPoint = v2(0.5, 0.5), Position = UDim2.new(1, -length / 2 - 2, 1, -length / 2 - 2), Size = px(length, 2), Rotation = -45,
+			Fill = "Muted", Parent = corner,
+		})
+	end
+	drag(corner, function(x, y, width, height, byX, byY) fit(x, y, width + byX, height + byY) end)
+end
+
+function Chat.start()
+	local old = Hub.player.PlayerGui:FindFirstChild("ClaudeChatLog")
+	if old then
+		old.Stop:Fire()
+		old:Destroy()
+	end
+	buildWindow()
+	search:GetPropertyChangedSignal("Text"):Connect(function()
+		limit = PAGE
+		redraw()
+		toBottom()
+	end)
+	list:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		atBottom = list.CanvasPosition.Y >= lowest() - 14
+		if atBottom then unseen = 0 end
+		refresh()
+	end)
+	for _, size in { "AbsoluteCanvasSize", "AbsoluteWindowSize" } do
+		list:GetPropertyChangedSignal(size):Connect(function() if atBottom then toBottom() end end)
+	end
+	local screen = Hub.gui.AbsoluteSize
+	if Ui.touch then fit(screen.X / 2 - 170, 8, 340, 240) else fit(16, screen.Y - 376, 430, 360) end
+	Hub.connect(Hub.gui:GetPropertyChangedSignal("AbsoluteSize"), function()
+		fit(window.Position.X.Offset, window.Position.Y.Offset, window.Size.X.Offset, window.Size.Y.Offset)
+	end)
+	local menuCovers = Hub.covers
+	Hub.covers = function(point)
+		local at, inset = window.AbsolutePosition, GuiService:GetGuiInset()
+		local x, y = point.X - inset.X - at.X, point.Y - inset.Y - at.Y
+		return menuCovers(point) or (window.Visible and x >= 0 and y >= 0 and x <= window.AbsoluteSize.X and y <= window.AbsoluteSize.Y)
+	end
+	Theme.follow(redraw)
+	Store.follow("chatLog", function(on)
+		window.Visible = on
+		redraw()
+		toBottom()
+	end)
+	Store.on("chatLog", function(on)
+		local key = Input.keyFor("chatLog")
+		if not on and key ~= "" and not Ui.touch then Hub.toast(`Chat log hidden. Press {Input.label(key)} to get it back`, "chat") end
+	end)
+	Hub.connect(TextChatService.MessageReceived, onMessage)
+	Hub.connect(TextChatService.BubbleDisplayed, function(thing, message) if message and not message.TextSource then onBubble(thing, message.Text) end end)
+	Hub.connect(game:GetService("Chat").Chatted, onBubble)
+	task.spawn(function()
+		local ok, can = pcall(TextChatService.CanUserChatAsync, TextChatService, Hub.player.UserId)
+		if ok and not can and #log == 0 then empty.Text = "Roblox has chat turned off for your account, so it won't send you what players say" end
+	end)
+end
+return Chat
+end
+
+-------- ======== STARTING IT ALL UP
 local player = Players.LocalPlayer
 if not player or not RunService:IsRunning() then
 	warn("[Claude Hub] Press Play first, then run this again in the Client view (not Server).")
 	return
 end
 local playerGui = player:WaitForChild("PlayerGui")
-
 -- If the hub is already open, close it properly first so there's never two
 local old = playerGui:FindFirstChild("ClaudeHub")
 if old then
@@ -5170,30 +5025,25 @@ end
 local gui = screen("ClaudeHub", 10000)
 
 -------- STARTING UP
-
 Hub = parts.Hub()
 Settings = parts.Settings()
 Store = parts.Store()
 Motion = parts.Motion()
 Theme = parts.Theme()
-
 Hub.gui = gui
 Hub.config = Config
 Hub.clean(gui)
-Hub.marks = Hub.clean(screen("ClaudeHubMarks", -100)) -- under the game's own screens
+Hub.marks = Hub.clean(screen("ClaudeHubMarks", -100))
 Hub.world = Hub.clean(Instance.new("Folder"))
 Hub.world.Name = "ClaudeHub"
 Hub.world.Parent = workspace
-
-local stop = Instance.new("BindableEvent") -- how a newer copy tells this one to close
+local stop = Instance.new("BindableEvent")
 stop.Name = "Stop"
 stop.Event:Connect(Hub.remove)
 stop.Parent = gui
-
 if Config.Background ~= 0 then Settings.byId.image.default = string.format("%.0f", Config.Background) end
 Store.start(Config.Setup)
 Theme.start()
-
 Boost = parts.Boost()
 Targets = parts.Targets()
 Icons = parts.Icons()
@@ -5210,7 +5060,7 @@ Overlay = parts.Overlay()
 Window = parts.Window()
 Rows = parts.Rows()
 Pages = parts.Pages()
-
+Chat = parts.Chat()
 -- If one part breaks in some unusual game, the rest should still work
 local function start(name, run)
 	xpcall(run, function(problem) warn(`[Claude Hub] {name} couldn't start: {problem}\n{debug.traceback()}`) end)
@@ -5226,6 +5076,7 @@ start("Free cam", Freecam.start)
 start("Aimbot", Aimbot.start)
 start("Performance", Boost.start)
 start("Menu", function() Window.start(Pages.build) end)
+start("Chat log", Chat.start)
 start("Keys", Input.start)
 
 -------- WHAT EACH KEY DOES
@@ -5249,4 +5100,5 @@ Input.bind("watchPrevious", function() Watch.step(-1) end)
 Input.bind("watchNext", function() Watch.step(1) end)
 Input.bind("watchStop", Watch.stop)
 Input.bind("chips", Overlay.toggleChips)
+Input.bind("chatLog", function() Store.toggle("chatLog") end)
 Input.bind("remove", Hub.remove)
